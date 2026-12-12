@@ -248,3 +248,16 @@ describe("send", () => {
     expect(graph.ingested.every((i) => i.dryRun)).toBe(true);
   });
 });
+
+test("propostas em paralelo do mesmo escopo não se apagam", async () => {
+  work = { component: "checkout-api", snapshots: new Map(), gaps: [] };
+  const t = tools(new FakeGraph());
+  await Promise.all(
+    ["http-clients", "openapi", "data-access", "asyncapi"].map((subject) =>
+      t.propose.run({ ...proposal, subject, relations: [{ ...proposal.relations[0], to: `api:${subject}/http` }] }, { agent: "a" }),
+    ),
+  );
+  const saved = JSON.parse(await readFile(join(store.dir, "snapshots", FILE), "utf8"));
+  expect(saved.relations).toHaveLength(4);
+  expect([...work.snapshots.values()][0].subjects.sort()).toEqual(["asyncapi", "data-access", "http-clients", "openapi"]);
+});

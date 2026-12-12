@@ -21,7 +21,8 @@ orquestrador ─┬─ MCP do grafo: o que a organização já tem (fontes, comp
 
 - **O orquestrador** descobre os componentes: cruza os projetos do GitLab com o que o grafo já conhece e delega cada componente a um analista. Ele não lê código.
 - **Cada analista** trabalha num loop próprio, com a própria conversa. Lê o código e as fontes do componente e propõe os fatos por assunto (os da skill: identidade e stack, API, eventos, chamadas, dados, configuração de um ambiente). O programa junta os assuntos num retrato por escopo, sempre o do próprio componente. Um assunto que um adaptador já publica para o componente fica de fora. Ao orquestrador volta só o resumo da análise.
-- **A compactação** segue a estratégia do executor do AI-DLC Workbench. Acima do orçamento, os resultados antigos de ferramenta viram o começo do conteúdo e uma nota, e uma leitura repetida só fica na versão mais recente. Quando a conversa passa do gatilho (um percentual da janela do modelo ou uma quantidade de mensagens), um compactador resume as mensagens antigas; a tarefa e as mensagens recentes ficam inteiras.
+- **A compactação** segue a estratégia do executor do AI-DLC Workbench. Acima do orçamento, os resultados antigos de ferramenta viram o começo do conteúdo e uma nota, e uma leitura repetida só fica na versão mais recente. Quando a conversa passa do gatilho (um percentual da janela do modelo ou uma quantidade de mensagens), um compactador resume as mensagens antigas; a tarefa e as mensagens recentes ficam inteiras. Os dois gatilhos usam os tokens que o provedor informa: a estimativa local (4 caracteres por token) é corrigida pela razão entre o que o provedor contou na chamada anterior e o que se estimou para ela.
+- **O contexto fica enxuto.** O que vai numa chamada volta em todas as seguintes, por isso os agentes leem por partes: os arquivos longos das skills vêm como sumário, e o agente lê a seção (`section`) ou procura um termo (`search`) com `skill_read`; o código, com `repo_search` e `repo_read` a partir de uma linha. O `sources_status` do grafo (as fontes de todos os componentes) fica só com o programa, que confere sozinho quem publica cada assunto.
 
 ## Instalar e rodar
 
@@ -49,10 +50,11 @@ Cada execução fica em `.panorama-agent/runs/<id>/`:
 | Arquivo | O que tem |
 |---|---|
 | `snapshots/agent-code-analysis--<escopo>.json` | O retrato, no corpo do `POST /v1/ingest`, conferido por dry-run: um para o componente e um para cada ambiente |
-| `components/<componente>.md` | O resumo do analista, os retratos e as lacunas |
+| `components/<componente>.md` | O resumo do analista, as lacunas e os fatos propostos, cada um com o trecho do código que a evidência aponta: é o que se revisa antes do `send` |
+| `prompts/<agente>.md` | O que cada agente recebeu: o prompt de sistema, as ferramentas e a tarefa |
 | `report.md` | O relatório do orquestrador |
 | `trace.jsonl` | Cada passo dos agentes: chamadas ao LLM (com tokens e custo), ferramentas e compactações |
-| `run.json` | A tarefa, o modelo, o uso total e o estado de cada componente |
+| `run.json` | A tarefa, a versão do agente (commit, e se havia mudança não commitada), a configuração sem segredos, o uso total e o estado de cada componente |
 
 ## Variáveis
 

@@ -1,6 +1,6 @@
 import { PanoramaGraphError, type IngestResult, type PanoramaGraphClient, type Snapshot, type SourcesStatusResult } from "@panorama-graph/sdk";
 import { z } from "zod/v4";
-import { defineTool, ToolError, type Tool } from "../agent/tools.ts";
+import { defineTool, Semaphore, ToolError, type Tool } from "../agent/tools.ts";
 import { sameScope, snapshotFileName, type Gap, type RunStore } from "../run/store.ts";
 import type { Manifest, SnapshotStore } from "../sourcecode/snapshots.ts";
 
@@ -51,6 +51,7 @@ export interface ComponentWork {
   /** Por escopo (a chave é o arquivo do retrato): os assuntos propostos e o resultado do último dry-run. */
   snapshots: Map<string, ProposedSnapshot>;
   parts?: Map<string, Map<string, Part>>;
+  serial?: Semaphore;
   gaps: Gap[];
 }
 
@@ -151,6 +152,9 @@ export function snapshotTools(deps: {
 }): Tool[] {
   const { component, work } = deps;
   const parts: Map<string, Map<string, Part>> = (work.parts ??= new Map());
+  // Os assuntos de um escopo vão para o mesmo retrato: duas propostas em paralelo (na mesma resposta do modelo) leriam
+  // o retrato antes de a outra gravar, e uma apagaria a outra. Uma de cada vez.
+  const serial = (work.serial ??= new Semaphore(1));
 
   const node = z.object({
     key: z.string().describe("Chave pela receita do modelo (ex.: component:payments-api)."),
@@ -184,13 +188,7 @@ export function snapshotTools(deps: {
     return problem ? { problem } : { evidence: `${deps.code!.host}/${base.projeto}@${base.sha}:${e.replace(/^\/+/, "")}` };
   }
 
-  const propose = defineTool({
-    name: "snapshot_propose",
-    description:
-      `Propõe os fatos de um assunto deste componente (um assunto da skill de ingestão: build-manifest, openapi, asyncapi, http-clients, data-access, service-config...). ` +
-      `O programa junta os assuntos do mesmo escopo num retrato da fonte ${SOURCE}, confere por dry-run e devolve o que a carga criaria, mudaria e tiraria (stale), ou os erros a corrigir. ` +
-      "Mande o assunto inteiro (não um delta): propor o mesmo assunto de novo substitui a proposta anterior dele. Nada é gravado no grafo.",
-    args: z.object({
+  const proposeArgs = z.object({
       subject: z.string().describe("O assunto, com o nome da fonte dele na skill (ex.: http-clients, openapi, data-access, service-config)."),
       snapshot: z
         .string()
@@ -201,95 +199,106 @@ export function snapshotTools(deps: {
       state: z.enum(["observed", "inferred"]).optional().describe("inferred (padrão) quando você decidiu os fatos lendo o código; observed só quando uma ferramenta determinística os gerou."),
       nodes: z.array(node).describe("Os nós que o assunto afirma (só os que têm propriedade a afirmar; para só ligar, basta a chave na relação)."),
       relations: z.array(relation),
-    }),
-    run: async (a) => {
-      if (!SUBJECT.test(a.subject)) throw new ToolError("subject: minúsculas, dígitos e hífen, começando por letra.");
-      if (/^(manual|seed|agente?|cadastro|panorama-graph-agent|agent-code-analysis)$/.test(a.subject)) {
-        throw new ToolError(`"${a.subject}" não é um assunto. Use o nome da fonte do assunto na skill de ingestão (ex.: openapi, data-access).`);
-      }
-      const scope: Record<string, string> = { component, ...(a.environment?.trim() ? { environment: a.environment.trim() } : {}) };
-      const owner = deps.owned.find(
-        (o) => (o.source === a.subject || o.source === SOURCE) && sameScope(o.scope, scope) && o.producer && o.producer !== PRODUCER.name,
-      );
-      if (owner) {
-        throw new ToolError(
-          `${owner.producer} já publica ${owner.source} neste escopo: o assunto está coberto por um adaptador. Deixe-o de fora.`,
-        );
-      }
+    });
+  type ProposeArgs = z.infer<typeof proposeArgs>;
 
-      let base: Manifest | null = null;
-      if (a.snapshot?.trim()) {
-        base = deps.code ? await deps.code.store.manifest(a.snapshot.trim().replace(/\/+$/, "")) : null;
-        if (!base) throw new ToolError(`O checkout "${a.snapshot}" não existe. Use o valor de "snapshot" devolvido por repo_checkout.`);
-      }
-      const problems: string[] = [];
-      const fix = async <T extends { evidence: string }>(item: T, what: string): Promise<T> => {
-        const r = await resolveEvidence(item.evidence, base);
-        if ("problem" in r) {
-          problems.push(`- ${what}: "${item.evidence}": ${r.problem}`);
-          return item;
-        }
-        return { ...item, evidence: r.evidence };
-      };
-      const nodes = await Promise.all(a.nodes.map((n) => fix(n as Node, `nó ${n.key}`)));
-      const relations = await Promise.all(a.relations.map((r) => fix(r as Relation, `${r.from} ${r.type} ${r.to}`)));
-      if (problems.length) {
-        throw new ToolError(
-          "Evidência que não localiza o fato; nada foi guardado. A evidência é um caminho do checkout informado em `snapshot` " +
-            "(src/Client.java#L12, com a linha certa) ou a URL do registro que a fonte devolveu. Um fato sem evidência assim vai para as lacunas:\n" +
-            problems.slice(0, 15).join("\n") +
-            (problems.length > 15 ? `\n- e mais ${problems.length - 15}` : ""),
-        );
-      }
-
-      const file = snapshotFileName(SOURCE, scope);
-      const scopeParts = new Map<string, Part>(parts.get(file) ?? []);
-      scopeParts.set(a.subject, {
-        subject: a.subject,
-        state: a.state ?? "inferred",
-        revision: base ? { commit: base.sha, ...(a.version?.trim() ? { version: a.version.trim() } : {}) } : null,
-        nodes,
-        relations,
-      });
-      const merged = mergeParts([...scopeParts.values()]);
-      const snapshot: Snapshot = {
-        source: SOURCE,
-        scope,
-        observedAt: (deps.now?.() ?? new Date()).toISOString(),
-        producer: PRODUCER,
-        state: merged.state,
-        ...(merged.revision && !scope.environment ? { revision: { component: `component:${component}`, ...merged.revision } } : {}),
-        nodes: merged.nodes,
-        relations: merged.relations,
-      };
-      let result: IngestResult;
-      try {
-        result = await deps.graph.ingest(snapshot, { dryRun: true });
-      } catch (e) {
-        if (e instanceof PanoramaGraphError) {
-          if (e.code === "invalid_snapshot" || e.code === "invalid_request") {
-            const errors = (e.details as { errors?: unknown } | undefined)?.errors;
-            throw new ToolError(
-              `A API recusou o retrato (${e.code}); a proposta de ${a.subject} não foi guardada. Corrija e proponha de novo, ou leve o fato para as lacunas:\n` +
-                (Array.isArray(errors) ? errors.map((x) => `- ${typeof x === "string" ? x : JSON.stringify(x)}`).join("\n") : e.message),
-            );
-          }
-          if (e.code === "outdated_snapshot") throw new ToolError(`A API já tem um retrato mais novo de ${SOURCE} neste escopo: ${e.message}`);
-          throw new ToolError(`A API do grafo respondeu ${e.code}: ${e.message}`);
-        }
-        throw e;
-      }
-      const replaced = parts.get(file)?.has(a.subject) ?? false;
-      parts.set(file, scopeParts);
-      await deps.store.saveSnapshot(snapshot);
-      work.snapshots.set(file, { source: SOURCE, scope, subjects: [...scopeParts.keys()], file, counts: result.counts });
-      return (
-        `${a.subject} ${replaced ? "substituído" : "guardado"} no retrato ${file} (${SOURCE}, assuntos: ${[...scopeParts.keys()].join(", ")}), estado ${snapshot.state}` +
-        `${snapshot.revision ? `, commit ${snapshot.revision.commit.slice(0, 8)}` : ""}. Dry-run do retrato inteiro:\n${formatChanges(result)}\n\n` +
-        "Confira cada stale (-): ou deixou mesmo de existir, ou faltou na leitura. Cada ~ precisa da evidência certa."
-      );
-    },
+  const propose = defineTool({
+    name: "snapshot_propose",
+    description:
+      `Propõe os fatos de um assunto deste componente (um assunto da skill de ingestão: build-manifest, openapi, asyncapi, http-clients, data-access, service-config...). ` +
+      `O programa junta os assuntos do mesmo escopo num retrato da fonte ${SOURCE}, confere por dry-run e devolve o que a carga criaria, mudaria e tiraria (stale), ou os erros a corrigir. ` +
+      "Mande o assunto inteiro (não um delta): propor o mesmo assunto de novo substitui a proposta anterior dele. Nada é gravado no grafo.",
+    args: proposeArgs,
+    run: (a) => serial.run(() => proposeOne(a)),
   });
+
+  async function proposeOne(a: ProposeArgs): Promise<string> {
+    if (!SUBJECT.test(a.subject)) throw new ToolError("subject: minúsculas, dígitos e hífen, começando por letra.");
+    if (/^(manual|seed|agente?|cadastro|panorama-graph-agent|agent-code-analysis)$/.test(a.subject)) {
+      throw new ToolError(`"${a.subject}" não é um assunto. Use o nome da fonte do assunto na skill de ingestão (ex.: openapi, data-access).`);
+    }
+    const scope: Record<string, string> = { component, ...(a.environment?.trim() ? { environment: a.environment.trim() } : {}) };
+    const owner = deps.owned.find(
+      (o) => (o.source === a.subject || o.source === SOURCE) && sameScope(o.scope, scope) && o.producer && o.producer !== PRODUCER.name,
+    );
+    if (owner) {
+      throw new ToolError(
+        `${owner.producer} já publica ${owner.source} neste escopo: o assunto está coberto por um adaptador. Deixe-o de fora.`,
+      );
+    }
+
+    let base: Manifest | null = null;
+    if (a.snapshot?.trim()) {
+      base = deps.code ? await deps.code.store.manifest(a.snapshot.trim().replace(/\/+$/, "")) : null;
+      if (!base) throw new ToolError(`O checkout "${a.snapshot}" não existe. Use o valor de "snapshot" devolvido por repo_checkout.`);
+    }
+    const problems: string[] = [];
+    const fix = async <T extends { evidence: string }>(item: T, what: string): Promise<T> => {
+      const r = await resolveEvidence(item.evidence, base);
+      if ("problem" in r) {
+        problems.push(`- ${what}: "${item.evidence}": ${r.problem}`);
+        return item;
+      }
+      return { ...item, evidence: r.evidence };
+    };
+    const nodes = await Promise.all(a.nodes.map((n) => fix(n as Node, `nó ${n.key}`)));
+    const relations = await Promise.all(a.relations.map((r) => fix(r as Relation, `${r.from} ${r.type} ${r.to}`)));
+    if (problems.length) {
+      throw new ToolError(
+        "Evidência que não localiza o fato; nada foi guardado. A evidência é um caminho do checkout informado em `snapshot` " +
+          "(src/Client.java#L12, com a linha certa) ou a URL do registro que a fonte devolveu. Um fato sem evidência assim vai para as lacunas:\n" +
+          problems.slice(0, 15).join("\n") +
+          (problems.length > 15 ? `\n- e mais ${problems.length - 15}` : ""),
+      );
+    }
+
+    const file = snapshotFileName(SOURCE, scope);
+    const scopeParts = new Map<string, Part>(parts.get(file) ?? []);
+    scopeParts.set(a.subject, {
+      subject: a.subject,
+      state: a.state ?? "inferred",
+      revision: base ? { commit: base.sha, ...(a.version?.trim() ? { version: a.version.trim() } : {}) } : null,
+      nodes,
+      relations,
+    });
+    const merged = mergeParts([...scopeParts.values()]);
+    const snapshot: Snapshot = {
+      source: SOURCE,
+      scope,
+      observedAt: (deps.now?.() ?? new Date()).toISOString(),
+      producer: PRODUCER,
+      state: merged.state,
+      ...(merged.revision && !scope.environment ? { revision: { component: `component:${component}`, ...merged.revision } } : {}),
+      nodes: merged.nodes,
+      relations: merged.relations,
+    };
+    let result: IngestResult;
+    try {
+      result = await deps.graph.ingest(snapshot, { dryRun: true });
+    } catch (e) {
+      if (e instanceof PanoramaGraphError) {
+        if (e.code === "invalid_snapshot" || e.code === "invalid_request") {
+          const errors = (e.details as { errors?: unknown } | undefined)?.errors;
+          throw new ToolError(
+            `A API recusou o retrato (${e.code}); a proposta de ${a.subject} não foi guardada. Corrija e proponha de novo, ou leve o fato para as lacunas:\n` +
+              (Array.isArray(errors) ? errors.map((x) => `- ${typeof x === "string" ? x : JSON.stringify(x)}`).join("\n") : e.message),
+          );
+        }
+        if (e.code === "outdated_snapshot") throw new ToolError(`A API já tem um retrato mais novo de ${SOURCE} neste escopo: ${e.message}`);
+        throw new ToolError(`A API do grafo respondeu ${e.code}: ${e.message}`);
+      }
+      throw e;
+    }
+    const replaced = parts.get(file)?.has(a.subject) ?? false;
+    parts.set(file, scopeParts);
+    await deps.store.saveSnapshot(snapshot);
+    work.snapshots.set(file, { source: SOURCE, scope, subjects: [...scopeParts.keys()], file, counts: result.counts });
+    return (
+      `${a.subject} ${replaced ? "substituído" : "guardado"} no retrato ${file} (${SOURCE}, assuntos: ${[...scopeParts.keys()].join(", ")}), estado ${snapshot.state}` +
+      `${snapshot.revision ? `, commit ${snapshot.revision.commit.slice(0, 8)}` : ""}. Dry-run do retrato inteiro:\n${formatChanges(result)}\n\n` +
+      "Confira cada stale (-): ou deixou mesmo de existir, ou faltou na leitura. Cada ~ precisa da evidência certa."
+    );
+  }
 
   const gap = defineTool({
     name: "gap_record",

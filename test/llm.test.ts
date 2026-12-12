@@ -118,3 +118,52 @@ describe("createChatClient", () => {
     ).rejects.toThrow("não foi possível carregar o módulo (não existe)");
   });
 });
+
+describe("openai-compatible", () => {
+  const response = (content: string, toolCalls: Array<{ name: string; arguments: string }> = []) =>
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: { content, tool_calls: toolCalls.map((c, i) => ({ id: `c${i}`, type: "function", function: c })) },
+            finish_reason: toolCalls.length ? "tool_calls" : "stop",
+          },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 10 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  const tools = [{ type: "function" as const, function: { name: "repo_read", description: "lê", parameters: {} } }];
+
+  test("chamada que o gateway devolveu como texto: pede uma vez que o modelo a reescreva", async () => {
+    const bodies: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const replies = [response('vou ler\n<tool_call>\n{"name":"repo_read","arguments":{"path":"a"}\n</tool_call>'), response("", [{ name: "repo_read", arguments: '{"path":"a"}' }])];
+    const client = new OpenAiCompatibleClient({
+      baseUrl: "http://gw/v1",
+      apiKey: "k",
+      fetch: async (_url, init) => {
+        bodies.push(JSON.parse(String(init!.body)));
+        return replies.shift()!;
+      },
+    });
+    const res = await client.call({ model: "m", messages: [{ role: "user", content: "tarefa" }], tools });
+    expect(res.toolCalls).toEqual([{ id: "c0", name: "repo_read", arguments: '{"path":"a"}' }]);
+    expect(res.promptTokens).toBe(200);
+    expect(bodies[1].messages.slice(-2).map((m) => m.role)).toEqual(["assistant", "user"]);
+    expect(bodies[1].messages.at(-1)!.content).toContain("não foram executadas");
+  });
+
+  test("resposta de texto sem bloco de chamada volta como está, numa chamada só", async () => {
+    let calls = 0;
+    const client = new OpenAiCompatibleClient({
+      baseUrl: "http://gw/v1",
+      apiKey: null,
+      fetch: async () => {
+        calls++;
+        return response("relatório final");
+      },
+    });
+    expect((await client.call({ model: "m", messages: [{ role: "user", content: "t" }], tools })).content).toBe("relatório final");
+    expect(calls).toBe(1);
+  });
+});

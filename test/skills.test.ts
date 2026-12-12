@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { loadSkills, parseFrontmatter, skillsPrompt, skillTool } from "../src/skills/skills.ts";
+import { loadSkills, OUTLINE_ABOVE_CHARS, parseFrontmatter, skillsPrompt, skillTool } from "../src/skills/skills.ts";
 
 let root: string;
 let other: string;
@@ -16,6 +16,21 @@ beforeAll(async () => {
     "---\nname: panorama-graph-ingestao\ndescription: Carrega no panorama-graph a arquitetura.\n---\n\n# Ingestão\n\nLeia [referencias/descoberta.md](referencias/descoberta.md).\n",
   );
   await writeFile(join(root, "panorama-graph-ingestao", "referencias", "descoberta.md"), "# Descoberta\n");
+  const longo = [
+    "# Adaptador",
+    "intro",
+    "## Relações",
+    "### `CALLS`",
+    "Um componente chama a API de outro.",
+    "```",
+    "# não é título",
+    "```",
+    "### `CALLS_VIA`",
+    "outra",
+    "## Conferir",
+    "x".repeat(OUTLINE_ABOVE_CHARS),
+  ].join("\n");
+  await writeFile(join(root, "panorama-graph-ingestao", "referencias", "adaptador.md"), longo);
   await mkdir(join(root, "outra-skill"));
   await writeFile(join(root, "outra-skill", "SKILL.md"), "---\nname: outra-skill\ndescription: nada a ver\n---\n");
   await writeFile(join(other, "segredo.txt"), "não pode");
@@ -46,6 +61,26 @@ describe("skills", () => {
     expect(main).toContain("- referencias/descoberta.md");
     expect(await tool.run({ skill: "panorama-graph-ingestao", file: "./referencias/descoberta.md#fase" }, { agent: "a" })).toBe("# Descoberta\n");
     expect(await tool.run({ skill: "panorama-graph-ingestao", file: "referencias" }, { agent: "a" })).toContain("- referencias/descoberta.md");
+  });
+
+  test("skill_read: arquivo longo vem como sumário; section lê a seção e search procura", async () => {
+    const { skills } = await loadSkills([root], ["panorama-graph-ingestao"]);
+    const tool = skillTool(skills)!;
+    const read = (a: object) => tool.run({ skill: "panorama-graph-ingestao", file: "referencias/adaptador.md", ...a }, { agent: "a" });
+    const outline = await read({});
+    expect(outline).toContain("este é o sumário");
+    expect(outline).toMatch(/^    - `CALLS` \(\d+ caracteres\)$/m);
+    expect(outline).not.toContain("não é título");
+    // O título exato vence quem só o contém; a seção vai até o próximo título de nível igual ou maior.
+    expect(await read({ section: "calls" })).toBe("### `CALLS`\nUm componente chama a API de outro.\n```\n# não é título\n```");
+    expect(await read({ section: "Relações" })).toContain("### `CALLS_VIA`\noutra");
+    expect(await read({ section: "Relações" })).not.toContain("## Conferir");
+    expect(await read({ section: "CALL" })).toContain("Mais de uma seção");
+    await expect(read({ section: "Não tem" })).rejects.toThrow('A seção "Não tem" não existe');
+    expect(await read({ search: "chama a api" })).toBe('1 linha(s) de referencias/adaptador.md com "chama a api":\nL5 [`CALLS`]: Um componente chama a API de outro.');
+    expect(await read({ search: "inexistente" })).toContain("Nenhuma linha");
+    // Arquivo curto vem inteiro; o SKILL.md aceita seção.
+    expect(await tool.run({ skill: "panorama-graph-ingestao", section: "Ingestão" }, { agent: "a" })).toContain("Leia [referencias/descoberta.md]");
   });
 
   test("skill_read não sai da pasta da skill", async () => {

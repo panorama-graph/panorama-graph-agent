@@ -15,8 +15,10 @@ Este arquivo diz **como trabalhar** no repositório. **O que o agente faz e como
 - **Contexto da organização é documento, não código.** O que a organização explica (framework corporativo, convenções) entra pelos documentos de `context` e por `instructions`, nunca como regra no código ou nos prompts fixos. O `on-demand` exige descrição; não afrouxe.
 - **Nenhum provedor de LLM é obrigatório.** O loop fala com `ChatClient` ([src/llm/chat.ts](src/llm/chat.ts)); o provedor é escolhido em [src/llm/provider.ts](src/llm/provider.ts). Nada fora de `src/llm/` conhece um provedor, e nenhum padrão aponta para um. Parâmetro que só um provedor aceita (temperatura, esforço) só vai quando configurado.
 - **Só leitura nas fontes.** Os MCPs liberam só as ferramentas marcadas como de leitura, a menos que a configuração liste outras pelo nome. O GitLab é lido com um token de leitura, e o código vai para snapshots imutáveis por commit, sem segredos, binários e links simbólicos.
+- **A execução é auditável.** Cada execução guarda o que cada agente recebeu (`prompts/`), a versão do agente e a configuração (`run.json`), cada passo (`trace.jsonl`) e, por fato, o trecho que a evidência aponta. Nenhum segredo entra: a configuração registrada não leva tokens, chaves, cabeçalhos, variáveis nem argumentos de MCP. Mudou o que é gravado? Confira o teste de segredos em `test/review.test.ts`.
 - **Genérico.** Nenhum código conhece uma organização. Exemplos e testes usam nomes neutros (`loja`, `checkout-api`, `example.com`).
-- **A compactação é a do executor do AI-DLC Workbench**, adaptada a uma tarefa longa por agente: a fronteira cai no começo de um passo, e a tarefa fica fixa. Mudou a estratégia? Acrescente o cenário em `test/loop.test.ts`.
+- **A compactação é a do executor do AI-DLC Workbench**, adaptada a uma tarefa longa por agente: a fronteira cai no começo de um passo, e a tarefa fica fixa. Os gatilhos usam os tokens que o provedor informa, não só a estimativa local (`TokenCalibration`). Mudou a estratégia? Acrescente o cenário em `test/loop.test.ts`.
+- **Cada leitura volta em todas as chamadas seguintes.** Uma ferramenta nova não devolve um documento inteiro quando uma parte basta: dê seção, busca ou intervalo de linhas (como `skill_read` e `repo_read`). Ferramentas de MCP que devolvem o grafo inteiro ficam fora dos agentes (`HIDDEN_FROM_AGENTS` em `src/run/analyze.ts`).
 
 ## Código
 
@@ -29,7 +31,9 @@ Este arquivo diz **como trabalhar** no repositório. **O que o agente faz e como
 | `src/agent/` | O loop (`loop.ts`), a conversa (`thread.ts`), a compactação (`compaction.ts`), o resumo dos resultados de ferramenta (`condensing.ts`), o tipo das ferramentas (`tools.ts`) e os prompts |
 | `src/run/analyze.ts` | Uma execução: o orquestrador, a delegação (`analyze_component`) e um analista por componente |
 | `src/run/send.ts` | O envio: dry-run, confirmação e carga |
-| `src/run/store.ts` | A execução em disco (retratos, componentes, relatório, rastro) |
+| `src/run/store.ts` | A execução em disco (retratos, componentes, prompts, relatório, rastro) |
+| `src/run/review.ts` | O que ajuda a revisar: o trecho de código ao lado de cada fato e o registro do que cada agente recebeu |
+| `src/run/meta.ts` | A versão do agente e a configuração da execução, sem segredos |
 | `src/tools/` | As ferramentas de código (GitLab e snapshot) e as de retrato (`snapshot_propose`, `gap_record`) |
 | `src/sourcecode/` | O provedor do GitLab, os snapshots em disco e o panorama do repositório (do executor do AI-DLC Workbench) |
 | `src/sources/` | A interface das fontes próprias, o carregamento e a ferramenta `source_query` |

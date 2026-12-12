@@ -43,6 +43,28 @@ export function condensingBudget(contextWindow: number, triggerPercent: number):
   return Math.floor((contextWindow * triggerPercent) / 100);
 }
 
+/**
+ * A estimativa local (4 caracteres por token) erra para menos em JSON, código e português: numa execução real, ficou
+ * bem abaixo do que o provedor contou, e a compactação nunca disparou. A calibração guarda
+ * a razão entre os tokens que o provedor informou na última chamada e a estimativa do que foi enviado nela, e a
+ * aplica aos gatilhos (compactação e resumo dos resultados). Sem número do provedor (0), a razão fica como estava.
+ */
+export class TokenCalibration {
+  static readonly MIN = 0.5;
+  static readonly MAX = 4;
+  scale = 1;
+
+  observe(reportedTokens: number, estimatedTokens: number): void {
+    if (!(reportedTokens > 0) || !(estimatedTokens > 0)) return;
+    this.scale = Math.min(TokenCalibration.MAX, Math.max(TokenCalibration.MIN, reportedTokens / estimatedTokens));
+  }
+
+  /** Um orçamento em tokens reais convertido para tokens estimados. */
+  toEstimated(tokens: number): number {
+    return Math.floor(tokens / this.scale);
+  }
+}
+
 export function condenseToolResults<T extends Msg>(
   history: T[],
   opts: { budgetTokens?: number; keepRecentBlocks?: number; minChars?: number } = {},

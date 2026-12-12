@@ -82,11 +82,23 @@ export interface CompactionResult {
 /** Compacta a conversa quando passa do gatilho. Falha no compactador não para o agente: a conversa segue inteira. */
 export async function maybeCompact(
   thread: Thread,
-  opts: { chat: ChatClient; model: string; settings: CompactionSettings; guidance?: string; signal?: AbortSignal },
+  opts: {
+    chat: ChatClient;
+    model: string;
+    settings: CompactionSettings;
+    guidance?: string;
+    signal?: AbortSignal;
+    /** O que vai em toda chamada além da conversa (o prompt do agente e as ferramentas), em tokens estimados. */
+    overheadTokens?: number;
+    /** Tokens reais por token estimado, medidos na chamada anterior (ver `TokenCalibration`). */
+    tokenScale?: number;
+  },
 ): Promise<CompactionResult> {
   const { settings } = opts;
   const messages = thread.active();
-  const total = estimateTokens(thread.summary) + messages.reduce((a, m) => a + estimateMessageTokens(m), 0);
+  const estimated =
+    (opts.overheadTokens ?? 0) + estimateTokens(thread.summary) + messages.reduce((a, m) => a + estimateMessageTokens(m), 0);
+  const total = Math.round(estimated * (opts.tokenScale ?? 1));
   const verdict = shouldTriggerCompaction({
     currentTotalTokens: total,
     contextWindow: settings.contextWindow,

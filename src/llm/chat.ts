@@ -5,7 +5,7 @@
  * exportado como `panorama-graph-agent/llm`).
  *
  * Sem streaming: quem lê é o próprio loop. Repete a chamada em falhas transitórias (rede, 429, 5xx), com espera
- * crescente.
+ * crescente, e pede uma vez que o modelo reescreva as chamadas de ferramenta que um gateway devolveu como texto.
  */
 
 export type ChatMessage =
@@ -62,6 +62,13 @@ export interface ChatClientOptions {
   backoffMs?: (attempt: number) => number;
 }
 
+/** Uma chamada de ferramenta que veio como texto: o gateway não conseguiu lê-la (JSON inválido). */
+const TEXT_TOOL_CALL = /<tool_call>/;
+export const TEXT_TOOL_CALL_RETRY =
+  "As chamadas de ferramenta da sua resposta anterior não foram executadas: o JSON de cada bloco <tool_call> está inválido " +
+  "(confira as chaves e os colchetes de fechamento; cada bloco é um objeto {\"name\": ..., \"arguments\": {...}}). " +
+  "Escreva de novo as mesmas chamadas, com JSON válido, sem repetir o texto.";
+
 const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
 
 export class LlmError extends Error {
@@ -84,6 +91,24 @@ export class OpenAiCompatibleClient implements ChatClient {
   }
 
   async call(input: ChatInput): Promise<ChatResult> {
+    const first = await this.withRetries(input);
+    if (first.toolCalls.length || !input.tools?.length || !TEXT_TOOL_CALL.test(first.content)) return first;
+    // Gateways que levam as ferramentas num protocolo de texto (`<tool_call>{json}</tool_call>`) devolvem como texto o
+    // bloco com JSON inválido, sem consertar. Uma vez, pedimos ao modelo que reescreva as chamadas; o pedido e a
+    // resposta errada não ficam na conversa do agente.
+    const second = await this.withRetries({
+      ...input,
+      messages: [...input.messages, { role: "assistant", content: first.content }, { role: "user", content: TEXT_TOOL_CALL_RETRY }],
+    });
+    return {
+      ...second,
+      promptTokens: first.promptTokens + second.promptTokens,
+      completionTokens: first.completionTokens + second.completionTokens,
+      costUsd: first.costUsd === null && second.costUsd === null ? null : (first.costUsd ?? 0) + (second.costUsd ?? 0),
+    };
+  }
+
+  private async withRetries(input: ChatInput): Promise<ChatResult> {
     const max = this.options.maxRetries ?? 3;
     const backoff = this.options.backoffMs ?? ((n) => Math.min(30_000, 1000 * 2 ** n));
     for (let attempt = 0; ; attempt++) {

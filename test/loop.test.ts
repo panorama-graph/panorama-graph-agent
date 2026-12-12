@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod/v4";
 import { compactionBoundary, maybeCompact, shouldTriggerCompaction } from "../src/agent/compaction.ts";
+import { TokenCalibration } from "../src/agent/condensing.ts";
 import { runAgent, type AgentEvent, type LoopDeps } from "../src/agent/loop.ts";
 import { Thread } from "../src/agent/thread.ts";
 import { defineTool, Semaphore, ToolError } from "../src/agent/tools.ts";
@@ -111,6 +112,39 @@ describe("loop", () => {
     expect(after.messages[1]).toEqual({ role: "user", content: "a tarefa" });
     // Depois da tarefa, a conversa recomeça num passo do agente, nunca num resultado solto.
     expect(after.messages[2].role).toBe("assistant");
+  });
+});
+
+describe("calibração dos tokens", () => {
+  test("a razão entre o que o provedor contou e a estimativa, com limites", () => {
+    const c = new TokenCalibration();
+    expect(c.scale).toBe(1);
+    c.observe(300, 100);
+    expect(c.scale).toBe(3);
+    expect(c.toEstimated(900)).toBe(300);
+    c.observe(0, 100); // sem número do provedor, fica como estava
+    expect(c.scale).toBe(3);
+    c.observe(10_000, 100);
+    expect(c.scale).toBe(TokenCalibration.MAX);
+    c.observe(1, 100);
+    expect(c.scale).toBe(TokenCalibration.MIN);
+  });
+
+  test("a compactação dispara pelos tokens que o provedor conta, não só pela estimativa", async () => {
+    // A estimativa local fica abaixo de 75% da janela; o provedor conta bem mais.
+    const chat = new ScriptedChat((input) => {
+      if (input.model === "c") return reply("## Contexto\nresumo");
+      const res = turns(input) < 4 ? reply("", [["echo", { text: "y".repeat(400) }]]) : reply("fim");
+      return { ...res, promptTokens: 5000 };
+    });
+    const events: AgentEvent[] = [];
+    await runAgent({ name: "a", system: "sys", tools: [echo], maxIterations: 10 }, "a tarefa", deps(chat, events, { contextWindow: 1600 }));
+    expect(events.some((e) => e.type === "compaction" && e.compacted)).toBe(true);
+
+    const plain = new ScriptedChat((input) => (input.model === "c" ? reply("r") : turns(input) < 4 ? reply("", [["echo", { text: "y".repeat(400) }]]) : reply("fim")));
+    const quiet: AgentEvent[] = [];
+    await runAgent({ name: "a", system: "sys", tools: [echo], maxIterations: 10 }, "a tarefa", deps(plain, quiet, { contextWindow: 1600 }));
+    expect(quiet.some((e) => e.type === "compaction")).toBe(false);
   });
 });
 

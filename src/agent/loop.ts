@@ -1,7 +1,7 @@
 import type { ChatClient, ChatMessage, ChatToolDefinition } from "../llm/chat.ts";
 import { maybeCompact, type CompactionResult, type CompactionSettings } from "./compaction.ts";
-import { condenseToolResults, condensingBudget } from "./condensing.ts";
-import { Thread, type ThreadMessage } from "./thread.ts";
+import { condenseToolResults, condensingBudget, TokenCalibration } from "./condensing.ts";
+import { estimateMessageTokens, estimateTokens, Thread, type ThreadMessage } from "./thread.ts";
 import { capResult, ToolError, type Tool } from "./tools.ts";
 
 /**
@@ -75,6 +75,9 @@ export async function runAgent(def: AgentDefinition, task: string, deps: LoopDep
   }));
   const budget = condensingBudget(deps.compaction.contextWindow, deps.compaction.triggerPercent);
   const emit = (e: AgentEvent) => deps.onEvent?.(e);
+  // Os gatilhos usam os tokens que o provedor conta, não só a estimativa local.
+  const calibration = new TokenCalibration();
+  const toolsTokens = toolDefs.length ? estimateTokens(JSON.stringify(toolDefs)) : 0;
 
   for (let iteration = 1; iteration <= def.maxIterations; iteration++) {
     deps.signal?.throwIfAborted();
@@ -84,6 +87,8 @@ export async function runAgent(def: AgentDefinition, task: string, deps: LoopDep
       settings: deps.compaction,
       guidance: def.compactionGuidance,
       signal: deps.signal,
+      overheadTokens: estimateTokens(def.system) + toolsTokens,
+      tokenScale: calibration.scale,
     });
     if (compaction.compacted || compaction.error) emit({ type: "compaction", agent: def.name, ...compaction });
 
@@ -95,14 +100,17 @@ export async function runAgent(def: AgentDefinition, task: string, deps: LoopDep
     ]
       .filter(Boolean)
       .join("\n\n");
-    const history = condenseToolResults(thread.active(), { budgetTokens: budget });
+    const sendsTools = !last && toolDefs.length > 0;
+    const overhead = estimateTokens(system) + (sendsTools ? toolsTokens : 0);
+    const history = condenseToolResults(thread.active(), { budgetTokens: Math.max(0, calibration.toEstimated(budget) - overhead) });
     const res = await deps.chat.call({
       model: deps.model,
       temperature: deps.temperature,
       signal: deps.signal,
       messages: [{ role: "system", content: system }, ...history.map(toChat)],
-      tools: last || !toolDefs.length ? undefined : toolDefs,
+      tools: sendsTools ? toolDefs : undefined,
     });
+    calibration.observe(res.promptTokens, overhead + history.reduce((a, m) => a + estimateMessageTokens(m), 0));
     emit({
       type: "llm",
       agent: def.name,

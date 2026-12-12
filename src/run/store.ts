@@ -11,7 +11,8 @@ import type { Snapshot } from "@panorama-graph/sdk";
  *   components/<componente>.md         o resumo do analista e as lacunas
  *   report.md                          o relatório do orquestrador
  *   trace.jsonl                        cada passo dos agentes (chamadas ao LLM, ferramentas, compactações)
- *   run.json                           a tarefa, o modelo, o uso e o estado de cada componente
+ *   run.json                           a tarefa, a versão do agente, a configuração (sem segredos), o uso e o estado de cada componente
+ *   prompts/<agente>.md                o que cada agente recebeu: prompt de sistema, ferramentas e, do analista, a tarefa
  * ```
  */
 
@@ -65,6 +66,15 @@ export class RunStore {
     const out = [];
     for (const file of names) out.push({ file, snapshot: JSON.parse(await readFile(join(this.dir, "snapshots", file), "utf8")) as Snapshot });
     return out;
+  }
+
+  async snapshot(file: string): Promise<Snapshot> {
+    return JSON.parse(await readFile(join(this.dir, "snapshots", file), "utf8")) as Snapshot;
+  }
+
+  async savePrompt(name: string, text: string): Promise<void> {
+    await mkdir(join(this.dir, "prompts"), { recursive: true });
+    await writeFile(join(this.dir, "prompts", `${name.replace(/[^a-zA-Z0-9._-]+/g, "_")}.md`), text);
   }
 
   async saveComponent(component: string, text: string): Promise<void> {

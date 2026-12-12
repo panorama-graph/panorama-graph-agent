@@ -17,6 +17,71 @@ export interface Skill {
 }
 
 const MAX_FILE_BYTES = 200 * 1024;
+/** Acima deste tamanho, ler o arquivo sem section nem search devolve o sumário: cada leitura volta em todas as chamadas seguintes. */
+export const OUTLINE_ABOVE_CHARS = 24_000;
+/** Linhas devolvidas por uma busca, no máximo. */
+const MAX_SEARCH_LINES = 40;
+
+interface Heading {
+  line: number;
+  level: number;
+  title: string;
+}
+
+/** Os títulos Markdown do texto (fora dos blocos de código). */
+export function headings(lines: string[]): Heading[] {
+  const out: Heading[] = [];
+  let fence = false;
+  lines.forEach((l, i) => {
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+    const m = !fence && /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(l);
+    if (m) out.push({ line: i, level: m[1].length, title: m[2] });
+  });
+  return out;
+}
+
+const norm = (t: string) => t.replace(/[`*_]/g, "").trim().toLowerCase();
+
+/** Fim da seção que começa no título h: o próximo título de nível igual ou maior. */
+function sectionEnd(hs: Heading[], h: Heading, total: number): number {
+  return hs.find((x) => x.line > h.line && x.level <= h.level)?.line ?? total;
+}
+
+export function outline(file: string, text: string): string {
+  const lines = text.split("\n");
+  const hs = headings(lines);
+  const sizeOf = (h: Heading) => lines.slice(h.line, sectionEnd(hs, h, lines.length)).join("\n").length;
+  return (
+    `${file} tem ${text.length} caracteres; este é o sumário. Leia uma seção com section (o título) ou procure um termo com search.\n\n` +
+    hs.map((h) => `${"  ".repeat(h.level - 1)}- ${h.title} (${sizeOf(h)} caracteres)`).join("\n")
+  );
+}
+
+export function readPart(file: string, text: string, a: { section?: string; search?: string }): string {
+  const lines = text.split("\n");
+  const hs = headings(lines);
+  if (a.section) {
+    const want = norm(a.section.replace(/^#+\s*/, ""));
+    const exact = hs.filter((h) => norm(h.title) === want);
+    const found = exact.length ? exact : hs.filter((h) => norm(h.title).includes(want));
+    if (!found.length) {
+      throw new ToolError(`A seção "${a.section}" não existe em ${file}. Seções: ${hs.map((h) => h.title).join("; ")}.`);
+    }
+    if (found.length > 1) {
+      return `Mais de uma seção de ${file} tem "${a.section}" no título; peça uma delas:\n${found.map((h) => `- ${h.title}`).join("\n")}`;
+    }
+    const h = found[0];
+    return lines.slice(h.line, sectionEnd(hs, h, lines.length)).join("\n");
+  }
+  const term = (a.search ?? "").toLowerCase();
+  if (!term.trim()) throw new ToolError("Diga o termo a procurar em search.");
+  const sectionOf = (i: number) => [...hs].reverse().find((h) => h.line <= i)?.title ?? "(início)";
+  const hits = lines.flatMap((l, i) => (l.toLowerCase().includes(term) ? [i] : []));
+  if (!hits.length) return `Nenhuma linha de ${file} tem "${a.search}".`;
+  const shown = hits.slice(0, MAX_SEARCH_LINES).map((i) => `L${i + 1} [${sectionOf(i)}]: ${lines[i].trim().slice(0, 300)}`);
+  const more = hits.length > shown.length ? `\n(mais ${hits.length - shown.length} linha(s); refine o termo ou leia a seção)` : "";
+  return `${hits.length} linha(s) de ${file} com "${a.search}":\n${shown.join("\n")}${more}`;
+}
 
 export function parseFrontmatter(text: string): { meta: Record<string, unknown>; body: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
@@ -89,16 +154,21 @@ export function skillTool(skills: Skill[]): Tool | null {
   const byName = new Map(skills.map((s) => [s.name, s]));
   return defineTool({
     name: "skill_read",
-    description: `Lê uma skill (${skills.map((s) => s.name).join(", ")}): sem file, o SKILL.md e a lista dos arquivos; com file, um arquivo da skill.`,
+    description:
+      `Lê uma skill (${skills.map((s) => s.name).join(", ")}): sem file, o SKILL.md e a lista dos arquivos; com file, um arquivo da skill. ` +
+      `Arquivo longo vem como sumário (os títulos e o tamanho de cada seção): leia uma seção com section ou procure um termo com search.`,
     args: z.object({
       skill: z.string().describe("Nome da skill."),
       file: z.string().optional().describe("Arquivo da skill, pelo caminho relativo à pasta dela (ex.: referencias/descoberta.md)."),
+      section: z.string().optional().describe("Título de uma seção do arquivo (ex.: CALLS, Receitas de chave): vem a seção com as subseções."),
+      search: z.string().optional().describe("Termo a procurar no arquivo (sem diferença de maiúsculas): vêm as linhas, com a seção de cada uma."),
     }),
     run: async (a) => {
       const skill = byName.get(a.skill);
       if (!skill) throw new ToolError(`A skill "${a.skill}" não existe. Skills: ${[...byName.keys()].join(", ")}.`);
       if (!a.file) {
         const body = await readFile(join(skill.dir, "SKILL.md"), "utf8");
+        if (a.section || a.search) return readPart("SKILL.md", body, a);
         const files = (await listFiles(skill.dir)).filter((f) => f !== "SKILL.md");
         return `${body}\n\n---\nArquivos da skill (leia com skill_read e file):\n${files.map((f) => `- ${f}`).join("\n")}`;
       }
@@ -117,7 +187,9 @@ export function skillTool(skills: Skill[]): Tool | null {
         return `Pasta ${rel}/ da skill ${skill.name}:\n${files.map((f) => `- ${rel}/${f}`).join("\n")}`;
       }
       if (st.size > MAX_FILE_BYTES) throw new ToolError(`O arquivo ${a.file} tem ${Math.round(st.size / 1024)} KB, acima do limite de leitura.`);
-      return readFile(full, "utf8");
+      const text = await readFile(full, "utf8");
+      if (a.section || a.search) return readPart(rel, text, a);
+      return text.length > OUTLINE_ABOVE_CHARS ? outline(rel, text) : text;
     },
   });
 }

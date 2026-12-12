@@ -18,7 +18,15 @@ import { skillsPrompt, skillTool, type Skill } from "../skills/skills.ts";
 import { sourcesFor, sourcesPrompt, sourceTool, type LoadedSource } from "../sources/registry.ts";
 import { codeTools, type CodeDeps } from "../tools/code.ts";
 import { snapshotTools, type ComponentWork, type OwnedScopes, type ProposedSnapshot } from "../tools/snapshots.ts";
+import { excerptReader, promptRecord, snapshotReview } from "./review.ts";
 import type { RunStore } from "./store.ts";
+
+/**
+ * Ferramentas do grafo que os agentes não veem. `sources_status` devolve as fontes e os escopos do grafo inteiro
+ * (dezenas de milhares de caracteres, que voltariam em toda chamada seguinte); quem já publica cada assunto o
+ * programa confere sozinho, e o componente em análise tem `node_scopes`.
+ */
+export const HIDDEN_FROM_AGENTS = new Set(["panorama__sources_status"]);
 
 /**
  * Uma execução: o orquestrador mapeia os componentes e delega cada um a um analista, que roda num loop próprio,
@@ -89,13 +97,15 @@ export async function analyze(task: string, deps: AnalyzeDeps): Promise<AnalyzeR
   const skill = skillTool(deps.skills);
   const common = (role: "orchestrator" | "analyst", component: string | null): Tool[] =>
     [
-      ...deps.mcp.tools(role),
+      ...deps.mcp.tools(role).filter((t) => !HIDDEN_FROM_AGENTS.has(t.name)),
       skill,
       contextTool(contextFor(deps.context, role)),
       sourceTool(sourcesFor(deps.sources, role), { component, env: process.env, log }),
     ].filter((t): t is Tool => !!t);
 
   const analystSystem = analystPrompt(parts(deps, "analyst"));
+  const excerpt = excerptReader({ store: deps.code.store, host: deps.code.host });
+  let analystRecorded = false;
   const outcomes = new Map<string, ComponentOutcome>();
   const results = new Map<string, Promise<string>>();
   const limit = new Semaphore(config.concurrency);
@@ -106,27 +116,38 @@ export async function analyze(task: string, deps: AnalyzeDeps): Promise<AnalyzeR
     let text: string;
     let status: ComponentOutcome["status"];
     let error: string | undefined;
+    const tools = [
+      ...common("analyst", a.component),
+      ...code.analyst,
+      ...snapshotTools({
+        component: a.component,
+        graph: deps.graph,
+        store: deps.store,
+        owned: deps.owned,
+        work,
+        code: { store: deps.code.store, host: deps.code.host },
+      }),
+    ];
+    const task = analystTask(a);
+    // O prompt de sistema é o mesmo para todos os analistas: gravado uma vez; a tarefa, uma por componente.
+    if (!analystRecorded) {
+      analystRecorded = true;
+      await deps.store.savePrompt("analista", promptRecord("Analista", analystSystem, tools));
+    }
+    await deps.store.savePrompt(`analista--${a.component}`, `# Tarefa do analista de ${a.component}
+
+${task}
+`);
     try {
       const res = await runAgent(
         {
           name,
           system: analystSystem,
-          tools: [
-            ...common("analyst", a.component),
-            ...code.analyst,
-            ...snapshotTools({
-              component: a.component,
-              graph: deps.graph,
-              store: deps.store,
-              owned: deps.owned,
-              work,
-              code: { store: deps.code.store, host: deps.code.host },
-            }),
-          ],
+          tools,
           maxIterations: config.maxIterations.analyst,
           compactionGuidance: ANALYST_COMPACTION_GUIDANCE,
         },
-        analystTask(a),
+        task,
         loopDeps(),
       );
       text = res.text;
@@ -138,12 +159,22 @@ export async function analyze(task: string, deps: AnalyzeDeps): Promise<AnalyzeR
       status = "failed";
     }
     const snapshots = [...work.snapshots.values()];
+    const facts: string[] = [];
+    for (const s of snapshots) {
+      try {
+        facts.push(await snapshotReview(await deps.store.snapshot(s.file), excerpt));
+      } catch (e) {
+        facts.push(`### ${s.file}\n\nNão foi possível ler o retrato: ${(e as Error).message}`);
+      }
+    }
     outcomes.set(a.component, { component: a.component, project: a.project, status, snapshots, gaps: work.gaps.length, error });
     await deps.store.saveComponent(
       a.component,
       `# ${a.component}\n\n${a.project ? `Projeto: ${a.project}${a.path ? ` (pasta ${a.path})` : ""}${a.ref ? `, ref ${a.ref}` : ""}\n\n` : ""}Estado: ${status}\n\n## Resumo do analista\n\n${text}\n\n## Retratos\n\n${
         snapshots.map((s) => `- ${s.file} (assuntos: ${s.subjects.join(", ")})`).join("\n") || "Nenhum."
-      }\n\n## Lacunas\n\n${gapsMarkdown(work)}\n`,
+      }\n\n## Lacunas\n\n${gapsMarkdown(work)}\n\n## Fatos propostos\n\nCada fato com a evidência e o trecho do código que ela aponta. Confira se a linha sustenta o fato antes de enviar.\n\n${
+        facts.join("\n\n") || "Nenhum."
+      }\n`,
     );
     return JSON.stringify({
       component: a.component,
@@ -180,11 +211,14 @@ export async function analyze(task: string, deps: AnalyzeDeps): Promise<AnalyzeR
     },
   });
 
+  const orchestratorSystem = orchestratorPrompt(parts(deps, "orchestrator"), { concurrency: config.concurrency });
+  const orchestratorTools = [...common("orchestrator", null), ...code.orchestrator, delegate];
+  await deps.store.savePrompt("orquestrador", `${promptRecord("Orquestrador", orchestratorSystem, orchestratorTools)}\n## Tarefa\n\n${task}\n`);
   const res = await runAgent(
     {
       name: "orquestrador",
-      system: orchestratorPrompt(parts(deps, "orchestrator"), { concurrency: config.concurrency }),
-      tools: [...common("orchestrator", null), ...code.orchestrator, delegate],
+      system: orchestratorSystem,
+      tools: orchestratorTools,
       maxIterations: config.maxIterations.orchestrator,
       compactionGuidance: ORCHESTRATOR_COMPACTION_GUIDANCE,
     },

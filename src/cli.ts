@@ -5,6 +5,7 @@ import { PanoramaGraphClient, PanoramaGraphError } from "@panorama-graph/sdk";
 import type { AgentEvent } from "./agent/loop.ts";
 import { loadConfig, type Config, type McpServerConfig } from "./config.ts";
 import { ALWAYS_WARN_CHARS, loadContext } from "./context/context.ts";
+import { agentVersion, configSummary } from "./run/meta.ts";
 import { createChatClient } from "./llm/provider.ts";
 import { McpHub } from "./mcp/hub.ts";
 import { analyze } from "./run/analyze.ts";
@@ -139,6 +140,8 @@ async function cmdAnalyze(args: string[]) {
   };
   process.on("SIGINT", onSigint);
   const startedAt = new Date().toISOString();
+  const agent = await agentVersion();
+  if (agent.dirty) err(`Aviso: o agente tem mudanças não commitadas; a execução fica registrada como do commit ${agent.commit?.slice(0, 8)} com mudanças.`);
   const onEvent = (e: AgentEvent) => {
     store.trace(e);
     if (e.type === "llm") usage.add(e);
@@ -180,6 +183,8 @@ async function cmdAnalyze(args: string[]) {
   }
   await store.saveMeta({
     task,
+    agent,
+    config: configSummary(config),
     model: config.llm.model,
     startedAt,
     finishedAt: new Date().toISOString(),

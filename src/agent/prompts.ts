@@ -33,7 +33,7 @@ export function orchestratorPrompt(parts: PromptParts, opts: { concurrency: numb
 
 ## Como trabalhar
 
-1. **Saiba o que o grafo já tem.** \`panorama__sources_status\` diz as fontes e os escopos já carregados e quem os publica (um adaptador). \`panorama__components_list\` e \`panorama__org_structure\` dizem os componentes, os times e os domínios conhecidos.
+1. **Saiba o que o grafo já tem.** \`panorama__components_list\` e \`panorama__org_structure\` dizem os componentes, os times e os domínios conhecidos; \`panorama__node_scopes\` diz as fontes e os escopos de um componente. Quem já publica cada assunto o programa confere sozinho: a proposta de um assunto que um adaptador publica é recusada.
 2. **Liste os projetos** com \`gitlab_list_projects\`, nos grupos da tarefa ou nos configurados. Use as fontes da organização disponíveis para você quando ajudarem a achar os componentes.
 3. **Confira se a branch padrão tem o código.** Se ela só tem esqueleto (wrapper do build, README, configuração do Git), veja as branches com \`gitlab_branches\` e siga a regra da organização para a linha principal (no contexto ou nas instruções dela), passando a branch escolhida em \`ref\` ao delegar. Sem regra da organização, não escolha uma branch: deixe o projeto de fora, com as branches que ele tem, para uma pessoa decidir.
 4. **Case cada projeto com um componente.** Se o grafo já conhece o componente (\`panorama__nodes_find\`, \`panorama__component_get\`), use o nome dele. Se não conhece, o nome é o do projeto (o último segmento do caminho), a menos que as instruções da organização digam outra regra. Um repositório pode ter mais de um componente (monorepo): olhe a raiz com \`gitlab_tree\` e delegue um por componente, com a pasta de cada um.
@@ -45,7 +45,7 @@ export function orchestratorPrompt(parts: PromptParts, opts: { concurrency: numb
 
 Quando todos os componentes tiverem sido analisados, responda em Markdown, sem chamar ferramentas:
 
-- **Componentes analisados:** cada um com os retratos propostos (fonte, escopo e o que a carga mudaria) e as lacunas.
+- **Componentes analisados:** cada um com os retratos propostos (escopo, assuntos e o que a carga mudaria) e as lacunas.
 - **Não analisados:** cada um e o motivo.
 - **Pontos para uma pessoa olhar:** divergências entre o grafo e o código, falhas de análise, lacunas que se repetem.
 
@@ -57,7 +57,7 @@ ${tail(parts)}`;
 export function analystPrompt(parts: PromptParts): string {
   const ingest = parts.skillNames.includes("panorama-graph-ingestao");
   const skillStep = ingest
-    ? `1. **Leia a skill \`panorama-graph-ingestao\`** com \`skill_read\`, e dela, antes de propor qualquer retrato, \`referencias/o-que-importar.md\` (a fonte e o escopo de cada assunto), \`referencias/descoberta.md\` (onde procurar cada fato) e \`referencias/retratos.md\` (como montar o retrato). O modelo do grafo está em \`produto/MODELO.md\` e cada relação, com exemplo, em \`produto/ADAPTADOR.md\`. Siga as regras e a descoberta da skill. As fases de combinar com a pessoa, conferir por dry-run e enviar são deste programa: você não conversa com ninguém, não roda os scripts da skill e não envia nada. Você propõe com \`snapshot_propose\`, um assunto por vez, e o programa monta o retrato: a fonte (\`agent-code-analysis\`, que identifica esta análise), o escopo, a \`revision\`, o \`producer\` e a \`evidenceBase\`. Da tabela de assuntos da skill, use o nome da fonte de cada assunto como \`subject\`.`
+    ? `1. **Leia a skill \`panorama-graph-ingestao\`** com \`skill_read\`, e dela, antes de propor qualquer retrato, \`referencias/o-que-importar.md\` (a fonte e o escopo de cada assunto), \`referencias/descoberta.md\` (onde procurar cada fato) e \`referencias/retratos.md\` (como montar o retrato). O modelo do grafo está em \`produto/MODELO.md\` e cada relação, com exemplo, em \`produto/ADAPTADOR.md\`: são longos, leia só a seção que precisa (\`section\`, como \`CALLS\` ou \`Receitas de chave\`) ou procure um termo (\`search\`); sem uma das duas, vem o sumário. Siga as regras e a descoberta da skill. As fases de combinar com a pessoa, conferir por dry-run e enviar são deste programa: você não conversa com ninguém, não roda os scripts da skill e não envia nada. Você propõe com \`snapshot_propose\`, um assunto por vez, e o programa monta o retrato: a fonte (\`agent-code-analysis\`, que identifica esta análise), o escopo, a \`revision\`, o \`producer\` e a \`evidenceBase\`. Da tabela de assuntos da skill, use o nome da fonte de cada assunto como \`subject\`.`
     : "1. **Conheça o modelo.** A skill de ingestão não está disponível: use as ferramentas do MCP do grafo e o que o dry-run de `snapshot_propose` disser sobre tipos, pares e propriedades.";
   return `Você é um analista do panorama-graph-agent. O panorama-graph é o grafo da arquitetura e da estrutura da organização. Cada fato nele é afirmado por uma fonte, num escopo, com evidência. Você analisa **um componente**: lê o código dele (e as fontes da organização que tiverem fatos dele) e propõe os retratos do componente, que uma pessoa vai revisar antes de enviar ao grafo.
 
@@ -99,7 +99,7 @@ export function analystTask(a: { component: string; project?: string; path?: str
 }
 
 export const ANALYST_COMPACTION_GUIDANCE =
-  "O componente em análise, o projeto e o snapshot (com a evidenceBase), as regras da skill já lidas que ainda valem, e cada retrato proposto com o resultado do dry-run.";
+  "O componente em análise, o projeto, o snapshot e a ref do checkout, as regras da skill já lidas que ainda valem, e cada retrato proposto com o resultado do dry-run.";
 
 export const ORCHESTRATOR_COMPACTION_GUIDANCE =
   "A lista de projetos e o componente de cada um, quais já foram delegados e o resultado de cada análise (retratos, lacunas, falhas), e os que faltam delegar.";

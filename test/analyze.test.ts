@@ -180,6 +180,15 @@ test("o orquestrador delega um analista por componente, em paralelo, e cada um p
   const component = await readFile(join(store.dir, "components", "checkout-api.md"), "utf8");
   expect(component).toContain("## Resumo do analista\n\ncheckout-api: 1 retrato (http-clients), 1 lacuna.");
   expect(component).toContain("- **dono:** sem catálogo");
+  expect(component).toContain("## Fatos propostos");
+  expect(component).toContain("component:checkout-api **CONSUMES** api:x/http\n  - evidência: `https://apm.example.com/checkout-api`");
+  const { readdir } = await import("node:fs/promises");
+  expect((await readdir(join(store.dir, "prompts"))).sort()).toEqual(["analista--checkout-api.md", "analista--payments-api.md", "analista.md", "orquestrador.md"]);
+  const orchestrator = await readFile(join(store.dir, "prompts", "orquestrador.md"), "utf8");
+  expect(orchestrator).toContain("Você é o orquestrador");
+  expect(orchestrator).toContain("- `analyze_component`:");
+  expect(orchestrator).toContain("## Tarefa\n\nMapeie a loja.");
+  expect(await readFile(join(store.dir, "prompts", "analista--payments-api.md"), "utf8")).toContain("Notas do orquestrador:\no grafo já conhece");
   expect((await store.snapshots()).map((s) => s.file)).toEqual(["agent-code-analysis--component=checkout-api.json", "agent-code-analysis--component=payments-api.json"]);
 });
 
