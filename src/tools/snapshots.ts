@@ -8,16 +8,16 @@ import type { Manifest, SnapshotStore } from "../sourcecode/snapshots.ts";
  * O que o analista de um componente produz: retratos, conferidos por dry-run na hora em que são propostos, e lacunas.
  * Nada é gravado no grafo aqui: o envio é um passo à parte, com a confirmação de uma pessoa.
  *
- * A fonte dos retratos é o processo, `agent-code-analysis`: quem consulta o grafo sabe que o fato veio desta análise,
- * e não de um adaptador que leu a mesma coisa de forma determinística. O analista propõe por assunto (os da skill de
- * ingestão: build-manifest, openapi, data-access...), e o programa junta os assuntos de um escopo num retrato só, porque
+ * A fonte dos retratos é quem importa, esta análise: `agent-code-analysis`. O grafo recebe fatos de muitas fontes, e um
+ * adaptador que afirma o mesmo fato fica ao lado, com a fonte dele. O analista propõe por assunto (os da skill de
+ * ingestão: identidade, stack, api, chamadas...), e o programa junta os assuntos de um escopo num retrato só, porque
  * o retrato de uma fonte num escopo é completo: dois retratos da mesma fonte e escopo trocariam um ao outro.
  */
 
 export const PRODUCER = { name: "panorama-graph-agent", version: "0.1.0" };
 export const SOURCE = "agent-code-analysis";
 
-/** Fonte e escopo que já têm carga de outro produtor (um adaptador): o agente não os disputa. */
+/** As fontes e os escopos do grafo, com o produtor: o agente só não escreve num escopo da fonte dele que outro programa publica. */
 export type OwnedScopes = Array<{ source: string; scope: Record<string, string>; producer: string | null }>;
 
 export function ownedScopes(status: SourcesStatusResult): OwnedScopes {
@@ -189,12 +189,11 @@ export function snapshotTools(deps: {
   }
 
   const proposeArgs = z.object({
-      subject: z.string().describe("O assunto, com o nome da fonte dele na skill (ex.: http-clients, openapi, data-access, service-config)."),
+      subject: z.string().describe("O assunto, com o nome dele na skill (ex.: identidade, stack, dependencias, api, chamadas, eventos, dados, infraestrutura)."),
       snapshot: z
         .string()
         .optional()
         .describe("O checkout de onde os fatos foram lidos (o `snapshot` do repo_checkout). As evidências são caminhos relativos a ele; o commit vai para a revisão do retrato."),
-      environment: z.string().optional().describe("Só para fatos de um ambiente (a configuração de dev, por exemplo): o nome do ambiente, que entra no escopo."),
       version: z.string().optional().describe("A versão do artefato, quando o build a declara (ex.: 1.4.0)."),
       state: z.enum(["observed", "inferred"]).optional().describe("inferred (padrão) quando você decidiu os fatos lendo o código; observed só quando uma ferramenta determinística os gerou."),
       nodes: z.array(node).describe("Os nós que o assunto afirma (só os que têm propriedade a afirmar; para só ligar, basta a chave na relação)."),
@@ -205,8 +204,8 @@ export function snapshotTools(deps: {
   const propose = defineTool({
     name: "snapshot_propose",
     description:
-      `Propõe os fatos de um assunto deste componente (um assunto da skill de ingestão: build-manifest, openapi, asyncapi, http-clients, data-access, service-config...). ` +
-      `O programa junta os assuntos do mesmo escopo num retrato da fonte ${SOURCE}, confere por dry-run e devolve o que a carga criaria, mudaria e tiraria (stale), ou os erros a corrigir. ` +
+      `Propõe os fatos de um assunto deste componente (um assunto da skill de ingestão: identidade, stack, dependencias, api, chamadas, eventos, dados, infraestrutura...). ` +
+      `O programa junta os assuntos do componente num retrato da fonte ${SOURCE}, confere por dry-run e devolve o que a carga criaria, mudaria e tiraria (stale), ou os erros a corrigir. ` +
       "Mande o assunto inteiro (não um delta): propor o mesmo assunto de novo substitui a proposta anterior dele. Nada é gravado no grafo.",
     args: proposeArgs,
     run: (a) => serial.run(() => proposeOne(a)),
@@ -215,15 +214,13 @@ export function snapshotTools(deps: {
   async function proposeOne(a: ProposeArgs): Promise<string> {
     if (!SUBJECT.test(a.subject)) throw new ToolError("subject: minúsculas, dígitos e hífen, começando por letra.");
     if (/^(manual|seed|agente?|cadastro|panorama-graph-agent|agent-code-analysis)$/.test(a.subject)) {
-      throw new ToolError(`"${a.subject}" não é um assunto. Use o nome da fonte do assunto na skill de ingestão (ex.: openapi, data-access).`);
+      throw new ToolError(`"${a.subject}" não é um assunto. Use o nome do assunto na skill de ingestão (ex.: api, dados).`);
     }
-    const scope: Record<string, string> = { component, ...(a.environment?.trim() ? { environment: a.environment.trim() } : {}) };
-    const owner = deps.owned.find(
-      (o) => (o.source === a.subject || o.source === SOURCE) && sameScope(o.scope, scope) && o.producer && o.producer !== PRODUCER.name,
-    );
+    const scope: Record<string, string> = { component };
+    const owner = deps.owned.find((o) => o.source === SOURCE && sameScope(o.scope, scope) && o.producer && o.producer !== PRODUCER.name);
     if (owner) {
       throw new ToolError(
-        `${owner.producer} já publica ${owner.source} neste escopo: o assunto está coberto por um adaptador. Deixe-o de fora.`,
+        `${owner.producer} publica a fonte ${SOURCE} neste escopo, e o envio substituiria o retrato dele. Registre a lacuna e siga.`,
       );
     }
 
@@ -268,7 +265,7 @@ export function snapshotTools(deps: {
       observedAt: (deps.now?.() ?? new Date()).toISOString(),
       producer: PRODUCER,
       state: merged.state,
-      ...(merged.revision && !scope.environment ? { revision: { component: `component:${component}`, ...merged.revision } } : {}),
+      ...(merged.revision ? { revision: { component: `component:${component}`, ...merged.revision } } : {}),
       nodes: merged.nodes,
       relations: merged.relations,
     };

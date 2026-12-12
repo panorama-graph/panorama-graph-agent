@@ -49,14 +49,14 @@ export function configSummary(config: Config) {
     gitlab: config.gitlab.url,
     gitlabGroups: config.gitlabGroups,
     instructions: config.instructions ?? null,
-    context: config.context.map((c) => ({ path: c.path, load: c.load ?? null, agents: c.agents ?? null })),
+    context: config.context.map((c) => ({ path: c.path, load: c.load ?? null })),
     sources: config.sources.map((s) => s.module),
     skills: { paths: config.skillPaths, include: config.skillInclude },
     mcpServers: Object.fromEntries(
       Object.entries(config.mcpServers).map(([name, s]) => [
         name,
         // Sem a query da URL nem os argumentos do comando: os dois podem levar um token.
-        { ...(s.url ? { url: s.url.split("?")[0] } : { command: s.command }), tools: s.tools ?? null, agents: s.agents ?? null },
+        { ...(s.url ? { url: s.url.split("?")[0] } : { command: s.command }), tools: s.tools ?? null },
       ]),
     ),
     concurrency: config.concurrency,

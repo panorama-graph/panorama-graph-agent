@@ -65,11 +65,11 @@ describe("revisão da execução", () => {
       skillInclude: [],
       mcpServers: { wiki: { url: "https://w/mcp?token=abc", headers: { authorization: "Bearer y" } }, k8s: { command: "kmcp", args: ["--token", "z"], env: { T: "w" } } },
       concurrency: 1,
-      maxIterations: { orchestrator: 1, analyst: 1 },
+      maxIterations: 1,
       compaction: { triggerPercent: 75, maxMessages: 120, retainRecent: 12 },
     } as unknown as Config;
     const text = JSON.stringify(configSummary(config));
     for (const secret of ["segredo", "chave", "Bearer", "tok\"", "glpat", "abc", "--token", "\"w\""]) expect(text).not.toContain(secret);
-    expect(configSummary(config).mcpServers).toEqual({ wiki: { url: "https://w/mcp", tools: null, agents: null }, k8s: { command: "kmcp", tools: null, agents: null } });
+    expect(configSummary(config).mcpServers).toEqual({ wiki: { url: "https://w/mcp", tools: null }, k8s: { command: "kmcp", tools: null } });
   });
 });

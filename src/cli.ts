@@ -16,19 +16,26 @@ import { GitLabSource } from "./sourcecode/gitlab.ts";
 import { SnapshotStore } from "./sourcecode/snapshots.ts";
 import { closeSources, initSources, loadSources } from "./sources/registry.ts";
 import { ownedScopes } from "./tools/snapshots.ts";
+import { describeTarget, locate, resolveTarget, targetSelection } from "./run/target.ts";
 
-const HELP = `panorama-agent: analisa os repositórios da organização e propõe os relacionamentos do panorama-graph.
+const HELP = `panorama-agent: analisa o código dos componentes do panorama-graph e propõe os relacionamentos deles.
 
 Uso:
-  panorama-agent analyze [opções] [tarefa...]   analisa e guarda os retratos propostos (nada é enviado)
+  panorama-agent analyze <recorte> [opções] [pedido...]   analisa e guarda os retratos propostos (nada é enviado)
   panorama-agent send <execução> [--yes]         confere por dry-run e envia os retratos de uma execução
   panorama-agent check                           confere a configuração, as conexões, as fontes, as skills e os MCPs
 
+Recorte de analyze (obrigatório, um só; nome, apelido ou chave do grafo):
+  --component <nome>      um componente do grafo
+  --system <sistema>      os componentes do sistema
+  --domain <domínio>      os componentes do domínio e dos domínios abaixo dele
+  --all                   todos os componentes do grafo
+
 Opções de analyze:
-  --group <grupo>         grupo do GitLab (repetível; padrão: gitlabGroups da configuração)
-  --project <projeto>     só estes projetos (repetível)
-  --component <nome>      só estes componentes (repetível)
+  --group <grupo>         onde procurar pelo nome o projeto de um componente sem repositório no grafo
+                          (repetível; padrão: gitlabGroups da configuração)
   --concurrency <n>       componentes analisados ao mesmo tempo
+  pedido                  texto livre para todos os analistas (ex.: "Foque nas chamadas HTTP")
   -v, --verbose           mostra cada chamada de ferramenta
 
 Comuns:
@@ -95,12 +102,15 @@ async function cmdAnalyze(args: string[]) {
     options: {
       config: { type: "string" },
       group: { type: "string", multiple: true },
-      project: { type: "string", multiple: true },
-      component: { type: "string", multiple: true },
+      component: { type: "string" },
+      system: { type: "string" },
+      domain: { type: "string" },
+      all: { type: "boolean" },
       concurrency: { type: "string" },
       verbose: { type: "boolean", short: "v" },
     },
   });
+  const selection = targetSelection(values);
   const config = await loadConfig(values.config);
   if (values.concurrency) config.concurrency = Math.max(1, Number(values.concurrency) || 1);
   if (values.group?.length) config.gitlabGroups = values.group;
@@ -110,6 +120,8 @@ async function cmdAnalyze(args: string[]) {
   const graph = graphClient(config);
   await checkModel(graph);
   const status = await graph.query("sources_status", {});
+  const target = await resolveTarget(graph, selection);
+  err(`Recorte: ${describeTarget(target)}${target.truncated ? " (lista cortada pelo grafo)" : ""}`);
   const { skills, missing } = await loadSkills(config.skillPaths, config.skillInclude);
   if (missing.length) err(`Aviso: skills não encontradas em ${config.skillPaths.join(", ")}: ${missing.join(", ")} (instale com o install.sh do panorama-graph-skills)`);
   const sources = await loadSources(config.sources);
@@ -120,14 +132,10 @@ async function cmdAnalyze(args: string[]) {
   const store = await RunStore.create(config.workdir);
   const snapshots = new SnapshotStore(`${config.workdir}/repos`, { maxBytes: 300 * MB, maxFileBytes: 1 * MB, ttlMs: 7 * 24 * 3600 * 1000 });
 
-  const filters = [
-    config.gitlabGroups.length ? `Grupos do GitLab: ${config.gitlabGroups.join(", ")}.` : null,
-    values.project?.length ? `Só estes projetos: ${values.project.join(", ")}.` : null,
-    values.component?.length ? `Só estes componentes: ${values.component.join(", ")}.` : null,
-  ].filter(Boolean);
-  const task =
-    (positionals.join(" ").trim() || "Mapeie os componentes da organização no GitLab e delegue a análise de cada um.") +
-    (filters.length ? `\n\n${filters.join("\n")}` : "");
+  const located = await locate(target, { provider, host, groups: config.gitlabGroups });
+  const toAnalyze = located.filter((l) => l.project);
+  err(`${toAnalyze.length} componente(s) com projeto; ${located.length - toAnalyze.length} de fora (o motivo vai no relatório).`);
+  const notes = positionals.join(" ").trim() || undefined;
 
   const usage = new Usage();
   const controller = new AbortController();
@@ -152,14 +160,14 @@ async function cmdAnalyze(args: string[]) {
     if (e.type === "tool" && (values.verbose || !e.ok || e.name === "snapshot_propose")) {
       err(`  [${e.agent}] ${e.ok ? "✓" : "✗"} ${e.name} (${(e.ms / 1000).toFixed(1)}s)${e.ok ? "" : `: ${e.result.slice(0, 200).replace(/\n/g, " ")}`}`);
     }
-    if (e.type === "done" && e.agent !== "orquestrador") err(`← ${e.agent.replace(/^analista:/, "")} concluído em ${e.iterations} passos${e.stoppedBy === "limit" ? " (limite de passos)" : ""}`);
+    if (e.type === "done") err(`← ${e.agent.replace(/^analista:/, "")} concluído em ${e.iterations} passos${e.stoppedBy === "limit" ? " (limite de passos)" : ""}`);
   };
 
   err(`Execução em ${store.dir}`);
   let result: Awaited<ReturnType<typeof analyze>> | null = null;
   let failure: string | null = null;
   try {
-    result = await analyze(task, {
+    result = await analyze({ target, located, notes }, {
       config,
       chat,
       graph,
@@ -167,7 +175,7 @@ async function cmdAnalyze(args: string[]) {
       skills,
       context,
       sources,
-      code: { provider, store: snapshots, host, defaultGroups: config.gitlabGroups, maxCheckoutBytes: 300 * MB },
+      code: { provider, store: snapshots, host, maxCheckoutBytes: 300 * MB },
       store,
       owned: ownedScopes(status),
       onEvent,
@@ -182,14 +190,15 @@ async function cmdAnalyze(args: string[]) {
     await closeSources(sources);
   }
   await store.saveMeta({
-    task,
+    target: { kind: target.kind, ref: target.ref, key: target.key, truncated: target.truncated },
+    notes: notes ?? null,
+    located,
     agent,
     config: configSummary(config),
     model: config.llm.model,
     startedAt,
     finishedAt: new Date().toISOString(),
     usage: { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, costUsd: usage.costKnown ? usage.costUsd : null },
-    stoppedBy: result?.stoppedBy ?? null,
     failure,
     components: result?.components ?? [],
   });
@@ -277,12 +286,10 @@ async function cmdCheck(args: string[]) {
 
   try {
     const docs = await loadContext(config.context);
-    for (const d of docs) ok(`contexto ${d.id} (${d.load}${d.agents ? `, só ${d.agents.join(" e ")}` : ""}): ${d.title}`);
-    for (const role of ["orchestrator", "analyst"] as const) {
-      const size = docs.filter((d) => d.load === "always" && (!d.agents || d.agents.includes(role))).reduce((n, d) => n + d.text.length, 0);
-      if (size > ALWAYS_WARN_CHARS) {
-        ok(`aviso: o contexto always do ${role} tem ${Math.round(size / 1000)} mil caracteres e entra em toda chamada; passe os documentos longos para on-demand`);
-      }
+    for (const d of docs) ok(`contexto ${d.id} (${d.load}): ${d.title}`);
+    const size = docs.filter((d) => d.load === "always").reduce((n, d) => n + d.text.length, 0);
+    if (size > ALWAYS_WARN_CHARS) {
+      ok(`aviso: o contexto always tem ${Math.round(size / 1000)} mil caracteres e entra em toda chamada; passe os documentos longos para on-demand`);
     }
   } catch (e) {
     bad((e as Error).message);

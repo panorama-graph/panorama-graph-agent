@@ -13,7 +13,7 @@ export interface Tool {
 }
 
 export interface ToolContext {
-  /** Rótulo do agente que chamou (orquestrador ou o analista de um componente). */
+  /** Rótulo do agente que chamou (o analista de um componente). */
   agent: string;
   signal?: AbortSignal;
 }
@@ -57,7 +57,7 @@ export function capResult(text: string, hint = "Peça um recorte menor (caminho,
   return `${text.slice(0, MAX_RESULT_CHARS)}\n\n[Resultado cortado: ${text.length} caracteres, mostrados ${MAX_RESULT_CHARS}. ${hint}]`;
 }
 
-/** Limita quantas tarefas rodam ao mesmo tempo (as análises delegadas). */
+/** Limita quantas tarefas rodam ao mesmo tempo (as análises dos componentes). */
 export class Semaphore {
   private active = 0;
   private readonly queue: Array<() => void> = [];

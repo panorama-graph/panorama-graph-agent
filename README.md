@@ -1,26 +1,27 @@
 # panorama-graph-agent
 
-CLI com um loop agêntico que lê os repositórios da organização e propõe os relacionamentos do [panorama-graph](https://github.com/panorama-graph/panorama-graph): de quem cada componente consome, que APIs oferece, que tópicos publica, que bancos usa. Cada fato sai com a evidência no código.
+CLI com um loop agêntico que lê o código dos componentes que o [panorama-graph](https://github.com/panorama-graph/panorama-graph) já conhece e propõe os relacionamentos deles: de quem cada componente consome, que APIs oferece, que tópicos publica, que bancos usa. Cada fato sai com a evidência no código.
 
 O agente propõe e uma pessoa decide. Cada retrato proposto é conferido na API por dry-run, e nada é gravado no grafo sem a confirmação de quem roda o agente (`panorama-agent send`). Os retratos vão com a fonte `agent-code-analysis` e o estado `inferred`: no grafo, cada fato diz que veio desta análise, e a curadoria confirma ou rejeita cada um. A evidência de cada fato é o arquivo e a linha num commit, conferidos pelo programa, e o commit lido fica na `revision` do retrato.
 
 ## Como funciona
 
 ```
-orquestrador ─┬─ MCP do grafo: o que a organização já tem (fontes, componentes, times)
-              ├─ GitLab: os projetos dos grupos
-              ├─ contexto e fontes da organização (opcionais)
-              └─ analyze_component ──► um analista por componente, em paralelo
-                                        ├─ skills (panorama-graph-ingestao: modelo, fonte e escopo de cada assunto, descoberta)
-                                        ├─ GitLab: leitura pela API e checkout do commit (busca, leitura, listagem)
-                                        ├─ MCP do grafo e os MCPs configurados
-                                        ├─ contexto da organização (framework corporativo, convenções)
-                                        ├─ fontes da organização
-                                        └─ snapshot_propose (dry-run na API) e gap_record
+recorte (--component, --system, --domain ou --all)
+  └─ grafo: os componentes do recorte e o repositório de cada um
+       └─ GitLab: o projeto (o do grafo ou, sem ele, o de mesmo nome), sempre na branch padrão
+            └─ um analista por componente, em paralelo
+                 ├─ skills (panorama-graph-ingestao: modelo, assuntos e escopos, descoberta por stack)
+                 ├─ GitLab: leitura pela API e checkout da branch padrão (busca, leitura, listagem)
+                 ├─ MCP do grafo e os MCPs configurados
+                 ├─ contexto da organização (framework corporativo, convenções)
+                 ├─ fontes da organização
+                 └─ snapshot_propose (dry-run na API) e gap_record
 ```
 
-- **O orquestrador** descobre os componentes: cruza os projetos do GitLab com o que o grafo já conhece e delega cada componente a um analista. Ele não lê código.
-- **Cada analista** trabalha num loop próprio, com a própria conversa. Lê o código e as fontes do componente e propõe os fatos por assunto (os da skill: identidade e stack, API, eventos, chamadas, dados, configuração de um ambiente). O programa junta os assuntos num retrato por escopo, sempre o do próprio componente. Um assunto que um adaptador já publica para o componente fica de fora. Ao orquestrador volta só o resumo da análise.
+- **A execução parte do grafo.** Os componentes vêm do recorte, resolvido no grafo antes de qualquer chamada ao LLM; nada é descoberto no GitLab. O projeto de cada componente é o repositório que o grafo informa (`HOSTED_IN`, com a pasta no monorepo); sem ele, um projeto com o nome do componente nos `gitlabGroups`. Nenhum ou mais de um deixa o componente de fora, com o motivo no relatório. O código lido é sempre o da branch padrão: a linha principal que o grafo guarda.
+- **Cada analista** trabalha num loop próprio, com a própria conversa. Lê o código e as fontes do componente e propõe os fatos por assunto (os da skill: identidade, stack, dependências, API, chamadas, eventos, dados, contratos e a infraestrutura que ele usa). O programa junta os assuntos num retrato só, no escopo do próprio componente, com a fonte `agent-code-analysis`. A análise é uma fonte entre outras: o que um adaptador também afirma fica lado a lado no grafo.
+- **O relatório é do programa:** o recorte, cada componente analisado (projeto, retratos, lacunas e o resumo do analista) e os que ficaram de fora, com o motivo. Não há um agente acima dos analistas.
 - **A compactação** segue a estratégia do executor do AI-DLC Workbench. Acima do orçamento, os resultados antigos de ferramenta viram o começo do conteúdo e uma nota, e uma leitura repetida só fica na versão mais recente. Quando a conversa passa do gatilho (um percentual da janela do modelo ou uma quantidade de mensagens), um compactador resume as mensagens antigas; a tarefa e as mensagens recentes ficam inteiras. Os dois gatilhos usam os tokens que o provedor informa: a estimativa local (4 caracteres por token) é corrigida pela razão entre o que o provedor contou na chamada anterior e o que se estimou para ela.
 - **O contexto fica enxuto.** O que vai numa chamada volta em todas as seguintes, por isso os agentes leem por partes: os arquivos longos das skills vêm como sumário, e o agente lê a seção (`section`) ou procura um termo (`search`) com `skill_read`; o código, com `repo_search` e `repo_read` a partir de uma linha. O `sources_status` do grafo (as fontes de todos os componentes) fica só com o programa, que confere sozinho quem publica cada assunto.
 
@@ -38,10 +39,14 @@ As skills vêm do [panorama-graph-skills](https://github.com/panorama-graph/pano
 
 ```sh
 pnpm agent check                                   # configuração, conexões, skills, fontes e MCPs
-pnpm agent analyze --group pagamentos              # analisa e guarda os retratos (nada é enviado)
-pnpm agent analyze --project pagamentos/checkout-api "Foque nas chamadas HTTP"
+pnpm agent analyze --component checkout-api        # um componente (analisa e guarda os retratos; nada é enviado)
+pnpm agent analyze --system checkout "Foque nas chamadas HTTP"   # os componentes do sistema, com um pedido
+pnpm agent analyze --domain vendas                 # os do domínio e dos domínios abaixo dele
+pnpm agent analyze --all                           # todos os componentes do grafo
 pnpm agent send .panorama-agent/runs/20261211-103000   # dry-run de novo, confirmação e envio
 ```
+
+O recorte é obrigatório e é um só: `--component`, `--system`, `--domain` (com o nome, o apelido ou a chave do grafo) ou `--all`. O programa resolve no grafo quais componentes entram: os do sistema por `PART_OF`, os do domínio pelos sistemas dele e dos domínios abaixo. O que o grafo não tem (um componente, sistema ou domínio, ou um sistema sem componentes) para a execução antes de chamar o LLM. O texto livre no fim vai para todos os analistas.
 
 Com `pnpm link --global`, o comando fica disponível como `panorama-agent`.
 
@@ -49,12 +54,12 @@ Cada execução fica em `.panorama-agent/runs/<id>/`:
 
 | Arquivo | O que tem |
 |---|---|
-| `snapshots/agent-code-analysis--<escopo>.json` | O retrato, no corpo do `POST /v1/ingest`, conferido por dry-run: um para o componente e um para cada ambiente |
+| `snapshots/agent-code-analysis--<escopo>.json` | O retrato, no corpo do `POST /v1/ingest`, conferido por dry-run: um por componente, no escopo dele |
 | `components/<componente>.md` | O resumo do analista, as lacunas e os fatos propostos, cada um com o trecho do código que a evidência aponta: é o que se revisa antes do `send` |
-| `prompts/<agente>.md` | O que cada agente recebeu: o prompt de sistema, as ferramentas e a tarefa |
-| `report.md` | O relatório do orquestrador |
+| `prompts/analista*.md` | O que os analistas receberam: o prompt de sistema e as ferramentas (`analista.md`) e a tarefa de cada um |
+| `report.md` | O relatório da execução: o recorte, cada componente analisado e os que ficaram de fora, com o motivo |
 | `trace.jsonl` | Cada passo dos agentes: chamadas ao LLM (com tokens e custo), ferramentas e compactações |
-| `run.json` | A tarefa, a versão do agente (commit, e se havia mudança não commitada), a configuração sem segredos, o uso total e o estado de cada componente |
+| `run.json` | O recorte, o projeto de cada componente (ou o motivo de ficar de fora), o pedido, a versão do agente (commit, e se havia mudança não commitada), a configuração sem segredos, o uso total e o estado de cada componente |
 
 ## Variáveis
 
@@ -78,15 +83,15 @@ O `panorama-agent.config.json` é o que a organização declara (veja o [exemplo
 
 | Campo | O que é |
 |---|---|
-| `gitlabGroups` | Os grupos que o orquestrador percorre quando a tarefa não diz outros |
-| `instructions` | Instruções curtas da organização para os dois agentes: convenções de nome, o que não é componente, onde ficam os donos |
+| `gitlabGroups` | Onde procurar, pelo nome, o projeto de um componente cujo repositório o grafo não informa (`--group` troca) |
+| `instructions` | Instruções curtas da organização para os analistas: convenções, onde ficam os donos, o que ignorar |
 | `context` | Documentos de contexto da organização (abaixo) |
 | `llm` | O provedor de LLM (abaixo); as variáveis `LLM_*` valem sobre ele |
 | `sources` | As fontes próprias (abaixo) |
 | `skills` | `paths` (padrão: `./skills`, `~/.agents/skills`, `~/.claude/skills`) e `include` (padrão: `panorama-graph-ingestao` e `panorama-graph-modelo`) |
 | `mcpServers` | Os MCPs (abaixo) |
 | `concurrency` | Componentes analisados ao mesmo tempo (padrão 3) |
-| `maxIterations` | Passos de cada agente (`orchestrator` 60, `analyst` 80) antes de ter que concluir |
+| `maxIterations` | Passos de cada analista (80) antes de ter que concluir |
 | `compaction` | `triggerPercent` (75), `maxMessages` (120) e `retainRecent` (12) |
 | `workdir` | Onde ficam as execuções e os snapshots de código (`.panorama-agent`) |
 
@@ -98,15 +103,14 @@ O que só quem é de dentro sabe e muda a leitura do código: o framework corpor
 "context": [
   { "path": "contexto/framework-corporativo.md" },
   { "path": "contexto/referencias", "load": "on-demand" },
-  { "path": "contexto/frontends.md", "load": "on-demand", "agents": ["analyst"], "description": "Como ler os microfrontends" }
+  { "path": "contexto/frontends.md", "load": "on-demand", "description": "Como ler os microfrontends" }
 ]
 ```
 
 - **`path`** é um arquivo ou uma pasta (todos os `.md` dela), relativo ao arquivo de configuração.
 - **`load: "always"`** (o padrão) põe o documento inteiro no prompt. Use para as regras que valem em toda análise; ele pesa em cada chamada ao LLM, e o `check` avisa quando passa de 40 mil caracteres.
 - **`load: "on-demand"`** mostra ao agente só o título e a descrição, e ele lê o documento com `context_read` quando o assunto aparece. Use para referências longas ou que valem para parte dos componentes. A `description` é obrigatória: é por ela que o agente decide ler.
-- **`agents`** restringe quem recebe o documento (`orchestrator`, `analyst`).
-- O cabeçalho YAML do arquivo pode dar `title`, `description`, `load` e `agents`; o que a configuração diz vale sobre ele. Sem `title`, vale o primeiro título do documento.
+- O cabeçalho YAML do arquivo pode dar `title`, `description` e `load`; o que a configuração diz vale sobre ele. Sem `title`, vale o primeiro título do documento.
 
 O contexto diz como ler, não o que concluir: cada fato continua precisando de evidência no código ou numa fonte. Os [exemplos](examples/context/) mostram um framework corporativo fictício (`nucleo`) e uma tabela de sistemas legados lida sob demanda. `instructions` continua valendo para uma regra curta.
 
@@ -156,7 +160,6 @@ export default defineSource((options) => ({
   name: "catalogo-servicos",
   description: "Catálogo de serviços: dono e criticidade de cada serviço",
   context: "O campo squad é o time dono no diretório (group:<squad>)… O que não deduzir… A evidência é a URL do registro.",
-  agents: ["analyst"],                       // opcional: quem usa a fonte (padrão: os dois)
   async init(ctx) { /* abrir conexão, ler arquivo */ },
   queries: {
     service_get: {
@@ -183,14 +186,14 @@ O MCP do grafo entra sempre, com o nome `panorama`. Os demais vêm de `mcpServer
 ```json
 {
   "wiki": { "url": "https://wiki-mcp.example.com/mcp", "headers": { "authorization": "Bearer ${WIKI_MCP_TOKEN}" } },
-  "cluster": { "command": "kubernetes-mcp", "args": ["--read-only"], "tools": ["pods_list", "resources_get"], "agents": ["analyst"] }
+  "cluster": { "command": "kubernetes-mcp", "args": ["--read-only"], "tools": ["pods_list", "resources_get"] }
 }
 ```
 
 - Cada ferramenta aparece para o agente como `<servidor>__<ferramenta>`, e as instruções do servidor vão para o prompt.
 - Sem `tools`, só as ferramentas que o servidor marca como de leitura (`readOnlyHint`) são liberadas. O agente lê fontes, não as altera, e o `check` lista as bloqueadas.
 - `${VAR}` é trocado pela variável de ambiente, para nenhum segredo ficar no arquivo.
-- `agents` restringe quem recebe as ferramentas. Um `panorama` na configuração substitui o padrão (ex.: para restringir as ferramentas do grafo).
+- Um `panorama` na configuração substitui o padrão (ex.: para restringir as ferramentas do grafo).
 
 ## Desenvolvimento
 

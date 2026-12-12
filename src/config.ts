@@ -9,9 +9,6 @@ import { z } from "zod";
  * pelo valor da variável, para nenhum segredo ficar gravado nele.
  */
 
-export const AGENTS = ["orchestrator", "analyst"] as const;
-export type AgentRole = (typeof AGENTS)[number];
-
 const mcpServer = z
   .object({
     /** MCP por HTTP (Streamable HTTP). */
@@ -23,8 +20,6 @@ const mcpServer = z
     env: z.record(z.string()).optional(),
     /** Ferramentas liberadas pelo nome. Sem a lista, só as que o servidor marca como de leitura (readOnlyHint). */
     tools: z.array(z.string()).optional(),
-    /** Quais agentes recebem as ferramentas (padrão: os dois). */
-    agents: z.array(z.enum(AGENTS)).optional(),
   })
   .strict()
   .refine((s) => !!s.url !== !!s.command, { message: "informe url (HTTP) ou command (stdio), um dos dois" });
@@ -61,7 +56,6 @@ const contextEntry = z
     path: z.string(),
     /** always: vai inteiro no prompt; on-demand: o agente vê o título e a descrição e lê quando precisar. */
     load: z.enum(["always", "on-demand"]).optional(),
-    agents: z.array(z.enum(AGENTS)).optional(),
     title: z.string().optional(),
     description: z.string().optional(),
   })
@@ -71,9 +65,9 @@ export type ContextEntry = z.infer<typeof contextEntry>;
 
 const fileSchema = z
   .object({
-    /** Grupos do GitLab que o orquestrador percorre quando a tarefa não diz outros. */
+    /** Grupos do GitLab onde procurar, pelo nome, o projeto de um componente cujo repositório o grafo não informa. */
     gitlabGroups: z.array(z.string()).default([]),
-    /** Instruções da organização para os dois agentes: convenções de nomes, o que ignorar, onde ficam os donos. */
+    /** Instruções da organização para os analistas: convenções, o que ignorar, onde ficam os donos. */
     instructions: z.string().optional(),
     /** Documentos de contexto da organização: o framework corporativo, convenções, o que ignorar (veja o README). */
     context: z.array(contextEntry).default([]),
@@ -92,11 +86,8 @@ const fileSchema = z
     mcpServers: z.record(mcpServer).default({}),
     /** Componentes analisados ao mesmo tempo. */
     concurrency: z.number().int().min(1).max(16).default(3),
-    /** Passos (chamadas ao LLM) de cada agente antes de ele ter que concluir. */
-    maxIterations: z
-      .object({ orchestrator: z.number().int().min(2).default(60), analyst: z.number().int().min(2).default(80) })
-      .strict()
-      .default({}),
+    /** Passos (chamadas ao LLM) de cada analista antes de ele ter que concluir. */
+    maxIterations: z.number().int().min(2).default(80),
     compaction: z
       .object({
         /** Percentual da janela de contexto que dispara a compactação (e o resumo dos resultados de ferramentas). */

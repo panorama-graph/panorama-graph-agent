@@ -6,7 +6,7 @@ import {
   condensingBudget,
 } from '../src/agent/condensing.ts';
 
-// Portado do executor do AI-DLC Workbench: a análise delegada (analyze_component) faz o papel do analyze_component.
+// Portado do executor do AI-DLC Workbench.
 
 const big = (c: string) => c.repeat(5000); // cerca de 1.250 tokens
 const user = (content = 'pedido') => ({ role: 'user' as const, content });
@@ -24,7 +24,7 @@ describe('resultados de ferramenta na visão do LLM', () => {
   const history = [
     user(),
     ...read('panorama__component_get', '{"a":1}', big('a')), // bloco 0 (índice 2)
-    ...read('analyze_component', '{"b":1}', big('b')), // bloco 1 (4)
+    ...read('gitlab_read_file', '{"b":1}', big('b')), // bloco 1 (4)
     ...read('gitlab_tree', '{"c":1}', 'curto'), // bloco 2 (6)
     ...read('repo_read', '{"d":1}', big('d')), // bloco 3 (8)
     ...read('repo_read', '{"e":1}', big('e')), // bloco 4 (10)
@@ -50,11 +50,11 @@ describe('resultados de ferramenta na visão do LLM', () => {
     expect(out[8].content).toBe(big('d'));
   });
 
-  test('os dois últimos blocos, as análises delegadas e os curtos ficam inteiros', () => {
+  test('os dois últimos blocos e os curtos ficam inteiros', () => {
     const out = condenseToolResults(history, { budgetTokens: 0 });
     expect(out[2].content).toContain('Resultado resumido');
     expect(out[8].content).toContain('Resultado resumido');
-    expect(out[4].content).toBe(big('b'));
+    expect(out[4].content).toContain('Resultado resumido');
     expect(out[6].content).toBe('curto');
     expect(out[10].content).toBe(big('e'));
     expect(out[12].content).toBe(big('f'));
@@ -83,11 +83,6 @@ describe('leitura repetida', () => {
   test('argumentos diferentes não são leitura repetida', () => {
     const h = [user(), ...read('repo_read', '{"id":"x"}', big('v')), ...read('repo_read', '{"id":"y"}', big('w'))];
     expect(condenseToolResults(h).map((m) => m.content)).toEqual(h.map((m) => m.content));
-  });
-
-  test('análise delegada repetida fica inteira', () => {
-    const h = [user(), ...read('analyze_component', '{"t":1}', big('v')), ...read('analyze_component', '{"t":1}', big('w'))];
-    expect(condenseToolResults(h)[2].content).toBe(big('v'));
   });
 });
 

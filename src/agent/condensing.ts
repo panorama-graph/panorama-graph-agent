@@ -11,8 +11,7 @@ import { estimateMessageTokens, type ThreadMessage } from "./thread.ts";
  *   agente ainda está cruzando o faz reler em círculo. Acima do orçamento, os resultados mais antigos viram o começo
  *   do conteúdo e uma nota, até caber.
  *
- * Ficam sempre inteiros: os resultados dos últimos blocos de ferramenta, as análises delegadas (caras de refazer) e os
- * resultados curtos. É estável: como o histórico só cresce, o que foi resumido continua resumido, o que preserva o
+ * Ficam sempre inteiros: os resultados dos últimos blocos de ferramenta e os resultados curtos. É estável: como o histórico só cresce, o que foi resumido continua resumido, o que preserva o
  * prefixo do prompt (e o cache do provedor) até o ponto do último resumo.
  */
 
@@ -22,9 +21,6 @@ export const KEEP_RECENT_TOOL_BLOCKS = 2;
 export const CONDENSE_MIN_CHARS = 2000;
 /** Quanto do começo do resultado fica visível quando ele é resumido. */
 export const CONDENSED_HEAD_CHARS = 600;
-/** Ferramentas cujo resultado nunca é resumido nem tratado como leitura repetida. */
-export const NEVER_CONDENSE = new Set(["analyze_component"]);
-
 export const REPEATED_READ_NOTE = "[Mesma leitura repetida adiante; o resultado atual está mais abaixo.]";
 
 type Msg = Pick<ThreadMessage, "role" | "content" | "toolName" | "toolCallId" | "toolCalls">;
@@ -85,7 +81,7 @@ export function condenseToolResults<T extends Msg>(
   for (let i = out.length - 1; i >= 0; i--) {
     const m = out[i];
     const key = keyOf(m);
-    if (!key || (m.toolName && NEVER_CONDENSE.has(m.toolName))) continue;
+    if (!key) continue;
     if (seen.has(key)) {
       if (m.content.length > REPEATED_READ_NOTE.length) out[i] = { ...m, content: REPEATED_READ_NOTE };
     } else seen.add(key);
@@ -109,7 +105,7 @@ export function condenseToolResults<T extends Msg>(
   for (let i = 0; i < out.length && total > budget; i++) {
     const m = out[i];
     if (m.role !== "tool" || blockOf[i] >= firstKept) continue;
-    if (m.content.length <= minChars || (m.toolName && NEVER_CONDENSE.has(m.toolName))) continue;
+    if (m.content.length <= minChars) continue;
     const condensed = { ...m, content: condensedToolContent(m.content, m.toolName) };
     total -= estimateMessageTokens(m) - estimateMessageTokens(condensed);
     out[i] = condensed;

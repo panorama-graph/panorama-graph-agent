@@ -11,7 +11,7 @@ describe("configuração", () => {
     expect(c).toMatchObject({
       configPath: null,
       concurrency: 3,
-      maxIterations: { orchestrator: 60, analyst: 80 },
+      maxIterations: 80,
       compaction: { triggerPercent: 75, maxMessages: 120, retainRecent: 12 },
       graph: { url: "http://localhost:3200", token: null },
       llm: { provider: "openai-compatible", baseUrl: "https://llm.exemplo/v1", apiKey: "k", model: "gpt-x", compactionModel: "gpt-x", contextWindow: 200000, maxTokens: 16000, effort: null },

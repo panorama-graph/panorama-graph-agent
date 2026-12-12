@@ -1,6 +1,6 @@
 /**
- * A conversa de um agente, em memória: as mensagens ativas e o resumo do que foi compactado. Cada agente (o
- * orquestrador e cada analista) tem a sua; nada é compartilhado entre eles.
+ * A conversa de um agente, em memória: as mensagens ativas e o resumo do que foi compactado. Cada analista tem a
+ * sua; nada é compartilhado entre eles.
  */
 
 export interface ToolCall {

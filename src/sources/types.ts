@@ -84,8 +84,6 @@ export interface SourceDefinition {
   context: string;
   /** As consultas, pelo nome (minúsculas, dígitos e _). */
   queries: Record<string, SourceQuery>;
-  /** Quem usa a fonte: o orquestrador (ex.: um catálogo que lista os componentes), os analistas ou os dois (padrão). */
-  agents?: Array<"orchestrator" | "analyst">;
   /** Chamado uma vez antes da execução (ex.: abrir uma conexão, ler um arquivo grande). */
   init?(ctx: SourceContext): Promise<void>;
   /** Chamado no fim da execução. */

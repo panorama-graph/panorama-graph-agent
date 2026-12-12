@@ -3,7 +3,7 @@
     "pagamentos",
     "plataforma/servicos"
   ],
-  "instructions": "Nos serviços sem o framework corporativo, o nome do componente é o nome do projeto no GitLab. Projetos com o tópico 'template' ou terminados em '-docs' não são componentes.",
+  "instructions": "Nos serviços sem o framework corporativo, a configuração de cada ambiente fica em src/main/resources/application-<ambiente>.yml. Repositórios com o tópico 'template' não são componentes.",
   "context": [
     {
       "path": "examples/context/framework-corporativo.md"
@@ -33,10 +33,7 @@
       "url": "https://wiki-mcp.example.com/mcp",
       "headers": {
         "authorization": "Bearer ${WIKI_MCP_TOKEN}"
-      },
-      "agents": [
-        "analyst"
-      ]
+      }
     },
     "cluster": {
       "command": "kubernetes-mcp",
@@ -46,9 +43,6 @@
       "tools": [
         "pods_list",
         "resources_get"
-      ],
-      "agents": [
-        "analyst"
       ]
     }
   },

@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { AGENTS, type AgentRole, type McpServerConfig } from "../config.ts";
+import type { McpServerConfig } from "../config.ts";
 import { ToolError, type Tool } from "../agent/tools.ts";
 
 /**
@@ -16,7 +16,6 @@ export interface McpServerInfo {
   name: string;
   instructions: string | null;
   tools: Array<{ name: string; exposed: string; readOnly: boolean; allowed: boolean }>;
-  agents: AgentRole[];
 }
 
 interface Connected {
@@ -59,14 +58,14 @@ export class McpHub {
     return this.servers.map((s) => s.info);
   }
 
-  tools(role: AgentRole): Tool[] {
-    return this.servers.filter((s) => s.info.agents.includes(role)).flatMap((s) => s.tools);
+  tools(): Tool[] {
+    return this.servers.flatMap((s) => s.tools);
   }
 
   /** As instruções de cada servidor (o do grafo diz por onde começar cada pergunta). */
-  prompt(role: AgentRole): string | null {
+  prompt(): string | null {
     const parts = this.servers
-      .filter((s) => s.info.agents.includes(role) && s.tools.length)
+      .filter((s) => s.tools.length)
       .map((s) => {
         const instructions = s.info.instructions?.trim().slice(0, 6000);
         return `### MCP ${s.name}\n\nFerramentas com o prefixo \`${s.name}__\`.${instructions ? `\n\n${instructions}` : ""}`;
@@ -108,7 +107,6 @@ export async function connectServer(name: string, config: McpServerConfig): Prom
   const info: McpServerInfo = {
     name,
     instructions: client.getInstructions() ?? null,
-    agents: config.agents ?? [...AGENTS],
     tools: [],
   };
   const tools: Tool[] = [];

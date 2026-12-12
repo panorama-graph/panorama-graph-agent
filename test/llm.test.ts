@@ -148,7 +148,9 @@ describe("openai-compatible", () => {
     });
     const res = await client.call({ model: "m", messages: [{ role: "user", content: "tarefa" }], tools });
     expect(res.toolCalls).toEqual([{ id: "c0", name: "repo_read", arguments: '{"path":"a"}' }]);
+    // Cobrados: as duas chamadas. A janela de contexto: só a conversa do agente, a da primeira.
     expect(res.promptTokens).toBe(200);
+    expect(res.contextTokens).toBe(100);
     expect(bodies[1].messages.slice(-2).map((m) => m.role)).toEqual(["assistant", "user"]);
     expect(bodies[1].messages.at(-1)!.content).toContain("não foram executadas");
   });

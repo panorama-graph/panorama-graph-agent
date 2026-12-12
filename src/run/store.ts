@@ -9,7 +9,7 @@ import type { Snapshot } from "@panorama-graph/sdk";
  * <workdir>/runs/<id>/
  *   snapshots/<fonte>--<escopo>.json   o corpo do POST /v1/ingest, conferido por dry-run
  *   components/<componente>.md         o resumo do analista e as lacunas
- *   report.md                          o relatório do orquestrador
+ *   report.md                          o relatório da execução
  *   trace.jsonl                        cada passo dos agentes (chamadas ao LLM, ferramentas, compactações)
  *   run.json                           a tarefa, a versão do agente, a configuração (sem segredos), o uso e o estado de cada componente
  *   prompts/<agente>.md                o que cada agente recebeu: prompt de sistema, ferramentas e, do analista, a tarefa

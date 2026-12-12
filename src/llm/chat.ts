@@ -37,7 +37,13 @@ export interface ChatResult {
   content: string;
   toolCalls: Array<{ id: string; name: string; arguments: string }>;
   finishReason: string | null;
+  /** Tokens de entrada cobrados (somados, quando o cliente fez mais de uma chamada para responder). */
   promptTokens: number;
+  /**
+   * Tokens da conversa que o agente mandou, numa chamada só: é o que mede a janela de contexto. Sem ele, vale
+   * `promptTokens`. Difere quando o cliente repetiu a chamada com mensagens a mais.
+   */
+  contextTokens?: number;
   completionTokens: number;
   /** Custo informado pelo provedor (o OpenRouter informa); nulo quando ele não diz. */
   costUsd: number | null;
@@ -103,6 +109,7 @@ export class OpenAiCompatibleClient implements ChatClient {
     return {
       ...second,
       promptTokens: first.promptTokens + second.promptTokens,
+      contextTokens: first.contextTokens ?? first.promptTokens,
       completionTokens: first.completionTokens + second.completionTokens,
       costUsd: first.costUsd === null && second.costUsd === null ? null : (first.costUsd ?? 0) + (second.costUsd ?? 0),
     };

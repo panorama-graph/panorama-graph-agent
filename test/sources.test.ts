@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { initSources, loadSources, sourcesFor, sourcesPrompt, sourceTool, validateSource } from "../src/sources/registry.ts";
+import { initSources, loadSources, sourcesPrompt, sourceTool, validateSource } from "../src/sources/registry.ts";
 
 const example = {
   module: resolve("examples/sources/apm-dependencies.ts"),
@@ -26,7 +26,6 @@ describe("declaração de uma fonte", () => {
         name: "x",
         description: "d",
         context: "c".repeat(100),
-        agents: ["todos"],
         queries: { "Lista-Tudo": { description: "", parameters: { type: "array" } } },
       }),
     ).toEqual([
@@ -34,7 +33,6 @@ describe("declaração de uma fonte", () => {
       "queries.Lista-Tudo.run: obrigatório",
       "queries.Lista-Tudo.description: obrigatório",
       "queries.Lista-Tudo.parameters: JSON Schema de um objeto",
-      'agents: "orchestrator" e/ou "analyst"',
     ]);
     expect(validateSource(undefined)).toEqual(["o módulo não exporta uma fonte (default)"]);
   });
@@ -45,11 +43,10 @@ describe("declaração de uma fonte", () => {
 });
 
 describe("a fonte de exemplo", () => {
-  test("carrega pelo nome do pacote, com as opções, e vai só para o analista", async () => {
+  test("carrega pelo nome do pacote, com as opções", async () => {
     const sources = await loadSources([example]);
     expect(sources.map((s) => s.def.name)).toEqual(["apm-dependencies"]);
-    expect(sourcesFor(sources, "orchestrator")).toEqual([]);
-    const prompt = sourcesPrompt(sourcesFor(sources, "analyst"))!;
+    const prompt = sourcesPrompt(sources)!;
     expect(prompt).toContain("### apm-dependencies");
     expect(prompt).toContain("**Como processar os dados desta fonte:**");
     expect(prompt).toContain("splitServiceVersion");

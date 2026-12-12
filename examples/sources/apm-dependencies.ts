@@ -47,7 +47,6 @@ Fatos que esta fonte sustenta, para o componente em análise como caller: CONSUM
 Não deduza: a ausência de uma aresta não quer dizer que a dependência não existe (o export só cobre o tráfego de produção da janela); um callee que não casa com nenhum componente do grafo é lacuna, nunca um componente novo; o caller nunca é dono nem sistema de nada.
 
 Evidência: a URL que a consulta devolve em evidence (o mapa de serviços do caller no APM).`,
-    agents: ["analyst"],
     async init() {
       data = JSON.parse(await readFile(file, "utf8")) as Export;
     },

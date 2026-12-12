@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join, relative, sep } from "node:path";
 import { z } from "zod/v4";
-import type { AgentRole, ContextEntry } from "../config.ts";
+import type { ContextEntry } from "../config.ts";
 import { defineTool, ToolError, type Tool } from "../agent/tools.ts";
 import { parseFrontmatter } from "../skills/skills.ts";
 
@@ -16,7 +16,7 @@ import { parseFrontmatter } from "../skills/skills.ts";
  *   longas ou que só valem para parte dos componentes (um glossário, o framework de uma tecnologia só). A descrição é
  *   obrigatória: é por ela que o agente decide ler.
  *
- * O cabeçalho YAML do arquivo pode dar `title`, `description`, `load` e `agents`; a configuração vale sobre ele.
+ * O cabeçalho YAML do arquivo pode dar `title`, `description` e `load`; a configuração vale sobre ele.
  */
 
 export interface ContextDoc {
@@ -25,7 +25,6 @@ export interface ContextDoc {
   title: string;
   description: string | null;
   load: "always" | "on-demand";
-  agents: AgentRole[] | null;
   text: string;
   file: string;
 }
@@ -67,25 +66,18 @@ export async function loadContext(entries: ContextEntry[]): Promise<ContextDoc[]
       if (load === "on-demand" && !description) {
         throw new Error(`Contexto ${file}: um documento on-demand precisa de description (no cabeçalho do arquivo ou na configuração), para o agente saber quando lê-lo`);
       }
-      const agents = (entry.agents ?? (Array.isArray(meta.agents) ? meta.agents : null)) as AgentRole[] | null;
-      if (agents?.some((a) => a !== "orchestrator" && a !== "analyst")) throw new Error(`Contexto ${file}: agents aceita orchestrator e analyst`);
       if (docs.some((d) => d.id === id)) throw new Error(`Contexto: dois documentos com o identificador ${id}`);
       docs.push({
         id,
         title: (single ? entry.title : undefined) ?? (typeof meta.title === "string" ? meta.title : heading ?? basename(file)),
         description,
         load,
-        agents,
         text: body.trim(),
         file,
       });
     }
   }
   return docs;
-}
-
-export function contextFor(docs: ContextDoc[], role: AgentRole): ContextDoc[] {
-  return docs.filter((d) => !d.agents || d.agents.includes(role));
 }
 
 export function contextPrompt(docs: ContextDoc[]): string | null {

@@ -48,7 +48,7 @@ const manifest = {
 const code = { store: { manifest: async (k: string) => (k === CHECKOUT ? manifest : null) } as unknown as SnapshotStore, host: "git.example.com" };
 
 const proposal = {
-  subject: "http-clients",
+  subject: "chamadas",
   snapshot: CHECKOUT,
   nodes: [{ key: "component:checkout-api", type: "Component", props: { kind: "service" }, evidence: "pom.xml#L3" }],
   relations: [{ type: "CONSUMES", from: "component:checkout-api", to: "api:payments-api/http/v2", evidence: "src/Client.java#L12" }],
@@ -62,9 +62,9 @@ beforeEach(async () => {
   work = { component: "checkout-api", snapshots: new Map(), gaps: [] };
 });
 
-function tools(graph: FakeGraph, owned = [] as ReturnType<typeof ownedScopes>) {
+function tools(graph: FakeGraph, owned = [] as ReturnType<typeof ownedScopes>, component = "checkout-api") {
   const [propose, gap] = snapshotTools({
-    component: "checkout-api",
+    component,
     graph: graph as unknown as PanoramaGraphClient,
     store,
     owned,
@@ -82,7 +82,7 @@ describe("snapshot_propose", () => {
     const graph = new FakeGraph();
     const out = await tools(graph).propose.run({ ...proposal, version: "1.4.0" }, { agent: "a" });
     expect(graph.ingested.map((i) => i.dryRun)).toEqual([true]);
-    expect(out).toContain(`http-clients guardado no retrato ${FILE} (agent-code-analysis, assuntos: http-clients), estado inferred, commit abc1234d`);
+    expect(out).toContain(`chamadas guardado no retrato ${FILE} (agent-code-analysis, assuntos: chamadas), estado inferred, commit abc1234d`);
     expect(out).toContain("relações: 1 novas, 0 alteradas, 2 iguais, 1 sairiam (stale)");
     expect(out).toContain("- component:checkout-api -CONSUMES-> api:legacy-api/http");
     expect(await saved()).toMatchObject({
@@ -95,40 +95,40 @@ describe("snapshot_propose", () => {
       nodes: [{ key: "component:checkout-api", evidence: "git.example.com/loja/checkout-api@abc1234def:pom.xml#L3" }],
       relations: [{ type: "CONSUMES", evidence: "git.example.com/loja/checkout-api@abc1234def:src/Client.java#L12" }],
     });
-    expect(await tools(graph).propose.run(proposal, { agent: "a" })).toContain("http-clients substituído");
+    expect(await tools(graph).propose.run(proposal, { agent: "a" })).toContain("chamadas substituído");
   });
 
-  test("os assuntos do mesmo escopo viram um retrato só; o de um ambiente fica à parte, sem revisão", async () => {
+  test("os assuntos do componente viram um retrato só, com a revisão", async () => {
     const graph = new FakeGraph();
     const t = tools(graph);
     await t.propose.run(proposal, { agent: "a" });
     await t.propose.run(
-      { subject: "openapi", snapshot: CHECKOUT, nodes: [proposal.nodes[0]], relations: [{ type: "PROVIDES", from: "component:checkout-api", to: "api:checkout-api/http", evidence: "src/Client.java#L1" }] },
+      { subject: "api", snapshot: CHECKOUT, nodes: [proposal.nodes[0]], relations: [{ type: "PROVIDES", from: "component:checkout-api", to: "api:checkout-api/http", evidence: "src/Client.java#L1" }] },
       { agent: "a" },
     );
     await t.propose.run(
-      { subject: "service-config", snapshot: CHECKOUT, environment: "dev", nodes: [], relations: [{ type: "USES_RESOURCE", from: "component:checkout-api", to: "resource:dev/pg", evidence: "pom.xml#L9" }] },
+      { subject: "infraestrutura", snapshot: CHECKOUT, nodes: [], relations: [{ type: "USES_TECHNOLOGY", from: "component:checkout-api", to: "tech:postgresql", props: { access: "read-write" }, evidence: "pom.xml#L9" }] },
       { agent: "a" },
     );
     const merged = await saved();
+    expect(merged).toMatchObject({ scope: { component: "checkout-api" }, revision: { component: "component:checkout-api" } });
     expect(merged.nodes).toHaveLength(1);
-    expect(merged.relations.map((r: { type: string }) => r.type)).toEqual(["CONSUMES", "PROVIDES"]);
-    const dev = await saved("agent-code-analysis--component=checkout-api,environment=dev.json");
-    expect(dev).toMatchObject({ scope: { component: "checkout-api", environment: "dev" } });
-    expect(dev.revision).toBeUndefined();
-    expect([...work.snapshots.values()].map((s) => [s.file, s.subjects])).toEqual([
-      [FILE, ["http-clients", "openapi"]],
-      ["agent-code-analysis--component=checkout-api,environment=dev.json", ["service-config"]],
-    ]);
+    expect(merged.relations.map((r: { type: string }) => r.type)).toEqual(["CONSUMES", "PROVIDES", "USES_TECHNOLOGY"]);
+    expect([...work.snapshots.values()].map((s) => [s.file, s.subjects])).toEqual([[FILE, ["chamadas", "api", "infraestrutura"]]]);
+  });
+
+  test("o ambiente não é argumento: a proposta fica no escopo do componente", async () => {
+    await tools(new FakeGraph()).propose.run({ ...proposal, environment: "dev" } as typeof proposal, { agent: "a" });
+    expect((await saved()).scope).toEqual({ component: "checkout-api" });
   });
 
   test("dois assuntos que discordam sobre o mesmo nó são recusados, e o anterior fica", async () => {
     const t = tools(new FakeGraph());
     await t.propose.run(proposal, { agent: "a" });
     await expect(
-      t.propose.run({ subject: "build-manifest", snapshot: CHECKOUT, nodes: [{ ...proposal.nodes[0], props: { kind: "job" } }], relations: [] }, { agent: "a" }),
-    ).rejects.toThrow("nó component:checkout-api: http-clients e build-manifest afirmam propriedades diferentes");
-    expect([...work.snapshots.values()][0].subjects).toEqual(["http-clients"]);
+      t.propose.run({ subject: "identidade", snapshot: CHECKOUT, nodes: [{ ...proposal.nodes[0], props: { kind: "job" } }], relations: [] }, { agent: "a" }),
+    ).rejects.toThrow("nó component:checkout-api: chamadas e identidade afirmam propriedades diferentes");
+    expect([...work.snapshots.values()][0].subjects).toEqual(["chamadas"]);
   });
 
   test("o assunto é o da skill", async () => {
@@ -165,14 +165,14 @@ describe("snapshot_propose", () => {
 
   test("a URL de um registro vale como evidência, sem checkout", async () => {
     const out = await tools(new FakeGraph()).propose.run(
-      { subject: "http-clients", nodes: [], relations: [{ ...proposal.relations[0], evidence: "https://apm.example.com/services/checkout-api" }] },
+      { subject: "chamadas", nodes: [], relations: [{ ...proposal.relations[0], evidence: "https://apm.example.com/services/checkout-api" }] },
       { agent: "a" },
     );
     expect(out).toContain("guardado");
     expect((await saved()).revision).toBeUndefined();
   });
 
-  test("não disputa o assunto que um adaptador já publica no escopo", async () => {
+  test("um adaptador que publica o mesmo assunto não impede a proposta: as fontes ficam lado a lado", async () => {
     const owned = ownedScopes({
       sources: [
         {
@@ -183,8 +183,22 @@ describe("snapshot_propose", () => {
         },
       ],
     } as never);
+    expect(await tools(new FakeGraph(), owned).propose.run(proposal, { agent: "a" })).toContain("guardado");
+  });
+
+  test("não escreve num escopo da fonte dele que outro programa publica", async () => {
+    const owned = ownedScopes({
+      sources: [
+        {
+          source: "agent-code-analysis",
+          lastObservedAt: "x",
+          scopeCount: 1,
+          scopes: [{ scope: { component: "checkout-api" }, lastObservedAt: "x", state: "inferred", producer: { name: "outro-programa", version: "1.0.0" } }],
+        },
+      ],
+    } as never);
     const graph = new FakeGraph();
-    await expect(tools(graph, owned).propose.run(proposal, { agent: "a" })).rejects.toThrow("graph-publish já publica http-clients neste escopo");
+    await expect(tools(graph, owned).propose.run(proposal, { agent: "a" })).rejects.toThrow("outro-programa publica a fonte agent-code-analysis neste escopo");
     expect(graph.ingested).toHaveLength(0);
   });
 
@@ -205,16 +219,16 @@ describe("snapshot_propose", () => {
 });
 
 test("nome do arquivo do retrato: fonte e escopo ordenado", () => {
-  expect(snapshotFileName("service-config", { environment: "prd", component: "a/b" })).toBe("service-config--component=a_b,environment=prd.json");
+  expect(snapshotFileName("agent-code-analysis", { environment: "prd", component: "a/b" })).toBe("agent-code-analysis--component=a_b,environment=prd.json");
 });
 
 describe("send", () => {
   test("dry-run de todos, confirmação e só então a carga; o recusado fica de fora", async () => {
     const t = tools(new FakeGraph());
     await t.propose.run(proposal, { agent: "a" });
-    await t.propose.run({ ...proposal, environment: "dev" }, { agent: "a" });
+    await tools(new FakeGraph(), [], "billing-api").propose.run(proposal, { agent: "a" });
     const graph = new FakeGraph((s, dryRun) => {
-      if (s.scope?.environment) throw new PanoramaGraphError("mais novo", "outdated_snapshot", 409);
+      if (s.scope?.component === "billing-api") throw new PanoramaGraphError("mais novo", "outdated_snapshot", 409);
       return result({ loadId: dryRun ? "" : "load-9" });
     });
     const lines: string[] = [];
@@ -230,13 +244,13 @@ describe("send", () => {
     });
     expect(asked).toBe("1 retrato(s) passaram no dry-run e 1 foram recusados (ficam de fora); 1 fato(s) sairiam do grafo (stale).");
     expect(outcomes).toEqual([
-      { file: "agent-code-analysis--component=checkout-api,environment=dev.json", status: "rejected", error: "outdated_snapshot: mais novo" },
+      { file: "agent-code-analysis--component=billing-api.json", status: "rejected", error: "outdated_snapshot: mais novo" },
       { file: FILE, status: "sent", loadId: "load-9" },
     ]);
-    expect(graph.ingested.map((i) => [i.snapshot.scope?.environment ?? "-", i.dryRun])).toEqual([
-      ["dev", true],
-      ["-", true],
-      ["-", false],
+    expect(graph.ingested.map((i) => [i.snapshot.scope?.component, i.dryRun])).toEqual([
+      ["billing-api", true],
+      ["checkout-api", true],
+      ["checkout-api", false],
     ]);
   });
 
@@ -253,11 +267,11 @@ test("propostas em paralelo do mesmo escopo não se apagam", async () => {
   work = { component: "checkout-api", snapshots: new Map(), gaps: [] };
   const t = tools(new FakeGraph());
   await Promise.all(
-    ["http-clients", "openapi", "data-access", "asyncapi"].map((subject) =>
+    ["chamadas", "api", "dados", "eventos"].map((subject) =>
       t.propose.run({ ...proposal, subject, relations: [{ ...proposal.relations[0], to: `api:${subject}/http` }] }, { agent: "a" }),
     ),
   );
   const saved = JSON.parse(await readFile(join(store.dir, "snapshots", FILE), "utf8"));
   expect(saved.relations).toHaveLength(4);
-  expect([...work.snapshots.values()][0].subjects.sort()).toEqual(["asyncapi", "data-access", "http-clients", "openapi"]);
+  expect([...work.snapshots.values()][0].subjects.sort()).toEqual(["api", "chamadas", "dados", "eventos"]);
 });

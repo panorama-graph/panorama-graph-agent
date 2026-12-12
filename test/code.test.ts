@@ -73,8 +73,8 @@ describe("ferramentas de código", () => {
   });
 
   const tools = () => {
-    const t = codeTools({ provider, store, host: "gitlab.example.com", defaultGroups: ["loja"], maxCheckoutBytes: 1_000_000 });
-    return Object.fromEntries(t.analyst.map((x) => [x.name, x]));
+    const t = codeTools({ provider, store, host: "gitlab.example.com", maxCheckoutBytes: 1_000_000 });
+    return Object.fromEntries(t.map((x) => [x.name, x]));
   };
 
   test("checkout devolve o snapshot, a base da evidência e o panorama; os segredos ficam de fora", async () => {
@@ -100,21 +100,22 @@ describe("ferramentas de código", () => {
       'src/main/java/PaymentsClient.java#L2: String base = "http://payments-api-v2/v2/payments";',
       "src/main/resources/application.yml#L2: url: http://payments-api-v2",
     ]);
+    // `(?i)` no começo, como no grep, ignora maiúsculas.
+    expect(JSON.parse(await t.repo_search.run({ snapshot, pattern: "(?i)PAYMENTSCLIENT" }, { agent: "a" })).matches).toHaveLength(1);
     await expect(t.repo_read.run({ snapshot, path: "../../etc/passwd" }, { agent: "a" })).rejects.toThrow("não está no snapshot");
     await expect(t.repo_list.run({ snapshot: "outro@1" }, { agent: "a" })).rejects.toThrow('O snapshot "outro@1" não existe');
   });
 
-  test("gitlab_branches mostra as branches e a padrão", async () => {
-    expect(JSON.parse(await tools().gitlab_branches.run({ project: "loja/checkout-api" }, { agent: "a" }))).toEqual({
-      project: "loja/checkout-api",
-      defaultBranch: "main",
-      branches: ["main"],
-    });
+  test("as ferramentas leem só a branch padrão: não há ref para escolher outra", () => {
+    const t = tools();
+    expect(Object.keys(t).sort()).toEqual(["gitlab_read_file", "gitlab_tree", "repo_checkout", "repo_list", "repo_read", "repo_search"]);
+    for (const name of ["gitlab_tree", "gitlab_read_file", "repo_checkout"]) {
+      expect(Object.keys((t[name].parameters as { properties: object }).properties)).not.toContain("ref");
+    }
   });
 
   test("sem GitLab configurado, a ferramenta diz para seguir e registrar a lacuna", async () => {
-    const t = codeTools({ provider: null, store, host: "gitlab", defaultGroups: [], maxCheckoutBytes: 1 });
-    await expect(t.orchestrator[0].run({}, { agent: "o" })).rejects.toThrow("Nenhum grupo informado");
-    await expect(t.analyst.find((x) => x.name === "repo_checkout")!.run({ project: "x" }, { agent: "a" })).rejects.toThrow("O GitLab não está configurado");
+    const t = codeTools({ provider: null, store, host: "gitlab", maxCheckoutBytes: 1 });
+    await expect(t.find((x) => x.name === "repo_checkout")!.run({ project: "x" }, { agent: "a" })).rejects.toThrow("O GitLab não está configurado");
   });
 });

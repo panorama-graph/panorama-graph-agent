@@ -2,7 +2,6 @@
 title: Sistemas legados
 description: Siglas e nomes dos sistemas legados (mainframe e pacotes) que aparecem em configurações e clientes, e como cada um entra no grafo. Leia quando encontrar uma sigla de três ou quatro letras como destino de uma chamada ou de uma fila.
 load: on-demand
-agents: [analyst]
 ---
 # Sistemas legados
 

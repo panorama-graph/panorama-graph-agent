@@ -17,7 +17,6 @@ export interface CodeDeps {
   store: SnapshotStore;
   /** Host do GitLab, para a evidência (`host/grupo/projeto@sha:caminho`). */
   host: string;
-  defaultGroups: string[];
   maxCheckoutBytes: number;
 }
 
@@ -79,46 +78,14 @@ export function evidenceBase(host: string, m: Pick<Manifest, "projeto" | "sha">)
   return `${host}/${m.projeto}@${m.sha}:`;
 }
 
-export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool[] } {
+export function codeTools(deps: CodeDeps): Tool[] {
   const project = (ref: string) => wrap(() => need(deps.provider).project(ref));
-  const resolve = async (p: SourceProject, ref: string | undefined) => {
-    const r = ref?.trim() || p.defaultBranch;
+  // Sempre a branch padrão: a linha principal é o que o grafo guarda do componente.
+  const resolve = async (p: SourceProject) => {
+    const r = p.defaultBranch;
     if (!r) throw new ToolError(`O projeto ${p.path} não tem branch padrão (repositório vazio).`);
     return { ref: r, sha: await wrap(() => need(deps.provider).resolveRef(p, r)) };
   };
-
-  const listProjects = defineTool({
-    name: "gitlab_list_projects",
-    description:
-      "Lista os projetos de um grupo do GitLab (com os subgrupos): caminho, nome, descrição, branch padrão, tópicos e última atividade. " +
-      `Sem grupo, percorre os grupos configurados (${deps.defaultGroups.join(", ") || "nenhum"}).`,
-    args: z.object({
-      group: z.string().optional().describe("Caminho do grupo (ex.: pagamentos/backend). Vazio: os grupos configurados."),
-      search: z.string().optional().describe("Filtra pelo nome ou caminho do projeto."),
-      includeArchived: z.boolean().optional().describe("Inclui os projetos arquivados (padrão: não)."),
-    }),
-    run: async (a) => {
-      const groups = a.group ? [a.group] : deps.defaultGroups;
-      if (!groups.length) throw new ToolError("Nenhum grupo informado nem configurado (gitlabGroups). Informe o grupo.");
-      const out = [];
-      for (const g of groups) {
-        const items = await wrap(() => need(deps.provider).listProjects(g, { search: a.search, includeArchived: a.includeArchived }));
-        out.push({
-          group: g,
-          projects: items.map((p) => ({
-            path: p.path,
-            name: p.name,
-            description: p.description?.slice(0, 200) ?? null,
-            defaultBranch: p.defaultBranch,
-            topics: p.topics.length ? p.topics : undefined,
-            lastActivityAt: p.lastActivityAt?.slice(0, 10) ?? null,
-            archived: p.archived || undefined,
-          })),
-        });
-      }
-      return out;
-    },
-  });
 
   const tree = defineTool({
     name: "gitlab_tree",
@@ -126,13 +93,12 @@ export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool
       "Lista arquivos e pastas de um projeto pela API do GitLab, sem baixar o código. Bom para um primeiro olhar (o que o repositório tem na raiz, onde ficam os manifestos). Para buscar no código, use repo_checkout.",
     args: z.object({
       project: z.string().describe("Caminho do projeto no GitLab, id ou URL."),
-      ref: z.string().optional().describe("Branch, tag ou sha. Padrão: a branch padrão."),
       path: z.string().optional().describe("Pasta. Padrão: a raiz."),
       recursive: z.boolean().optional().describe("Inclui as subpastas (padrão: não)."),
     }),
     run: async (a) => {
       const p = await project(a.project);
-      const { ref, sha } = await resolve(p, a.ref);
+      const { ref, sha } = await resolve(p);
       const entries = await wrap(() => need(deps.provider).tree(p, sha, a.path ?? "", a.recursive ?? false, 2000));
       return { project: p.path, ref, sha, entries: entries.map((e) => (e.type === "tree" ? `${e.path}/` : e.path)) };
     },
@@ -144,11 +110,10 @@ export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool
     args: z.object({
       project: z.string().describe("Caminho do projeto no GitLab, id ou URL."),
       path: z.string().describe("Caminho do arquivo no repositório."),
-      ref: z.string().optional().describe("Branch, tag ou sha. Padrão: a branch padrão."),
     }),
     run: async (a) => {
       const p = await project(a.project);
-      const { sha } = await resolve(p, a.ref);
+      const { sha } = await resolve(p);
       const text = await wrap(() => need(deps.provider).readFile(p, sha, a.path, MAX_API_FILE_BYTES));
       return `evidência: ${evidenceBase(deps.host, { projeto: p.path, sha })}${a.path}\n\n${numbered(text, 1, MAX_READ_LINES)}`;
     },
@@ -157,11 +122,10 @@ export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool
   const checkout = defineTool({
     name: "repo_checkout",
     description:
-      "Baixa (ou reaproveita) o código de um commit em disco e devolve o snapshot, a base da evidência e um panorama do repositório (linguagens, pastas maiores, arquivos de build e manifestos). " +
+      "Baixa (ou reaproveita) o código da branch padrão em disco e devolve o snapshot, a base da evidência e um panorama do repositório (linguagens, pastas maiores, arquivos de build e manifestos). " +
       "Depois, leia com repo_list, repo_read e repo_search. Segredos, binários e arquivos grandes ficam de fora, listados.",
     args: z.object({
       project: z.string().describe("Caminho do projeto no GitLab, id ou URL."),
-      ref: z.string().optional().describe("Branch, tag ou sha. Padrão: a branch padrão."),
       path: z.string().optional().describe("Só esta pasta (monorepo). Padrão: o repositório inteiro."),
     }),
     run: async (a) => {
@@ -169,7 +133,7 @@ export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool
       const folder = normalizeFolder(a.path);
       if (folder === null) throw new ToolError('Caminho inválido (sem "..").');
       const p = await project(a.project);
-      const { ref, sha } = await resolve(p, a.ref);
+      const { ref, sha } = await resolve(p);
       const key = `${p.path}@${sha}`;
       const known = await deps.store.manifest(key);
       if (!known || !covers(known.caminhos, folder)) {
@@ -263,7 +227,9 @@ export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool
       const m = await snapshotOf(deps.store, a.snapshot);
       let re: RegExp;
       try {
-        re = new RegExp(a.pattern, a.ignoreCase ? "i" : "");
+        // `(?i)` no começo (sintaxe de grep e PCRE, que os modelos usam) vira a flag do JavaScript.
+        const inline = /^\(\?i\)/.test(a.pattern);
+        re = new RegExp(inline ? a.pattern.slice(4) : a.pattern, a.ignoreCase || inline ? "i" : "");
       } catch (e) {
         throw new ToolError(`Expressão regular inválida: ${(e as Error).message}`);
       }
@@ -293,20 +259,7 @@ export function codeTools(deps: CodeDeps): { orchestrator: Tool[]; analyst: Tool
     },
   });
 
-  const branches = defineTool({
-    name: "gitlab_branches",
-    description:
-      "Lista as branches de um projeto, da atualizada mais recentemente para a mais antiga (até 20), com a branch padrão marcada. " +
-      "Use quando a branch padrão não tem o código: qual branch é a linha principal é regra da organização (veja o contexto dela).",
-    args: z.object({ project: z.string().describe("Caminho do projeto no GitLab, id ou URL.") }),
-    run: async (a) => {
-      const p = await project(a.project);
-      const names = await wrap(() => need(deps.provider).branches(p));
-      return { project: p.path, defaultBranch: p.defaultBranch, branches: names };
-    },
-  });
-
-  return { orchestrator: [listProjects, tree, readApi, branches], analyst: [tree, readApi, branches, checkout, list, read, search] };
+  return [tree, readApi, checkout, list, read, search];
 }
 
 function numbered(text: string, start: number, count: number): string {

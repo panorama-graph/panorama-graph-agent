@@ -1,6 +1,5 @@
 import { pathToFileURL } from "node:url";
 import { z } from "zod/v4";
-import type { AgentRole } from "../config.ts";
 import { defineTool, ToolError, type Tool } from "../agent/tools.ts";
 import type { SourceContext, SourceDefinition, SourceResult } from "./types.ts";
 
@@ -31,9 +30,6 @@ export function validateSource(def: unknown): string[] {
       if (!q || typeof q.description !== "string" || !q.description.trim()) errors.push(`queries.${name}.description: obrigatório`);
       if (q?.parameters && q.parameters.type !== "object") errors.push(`queries.${name}.parameters: JSON Schema de um objeto`);
     }
-  }
-  if (s.agents && (!Array.isArray(s.agents) || s.agents.some((a) => a !== "orchestrator" && a !== "analyst"))) {
-    errors.push('agents: "orchestrator" e/ou "analyst"');
   }
   return errors;
 }
@@ -66,10 +62,6 @@ export async function loadSources(
     out.push({ def: source, options, module: entry.module });
   }
   return out;
-}
-
-export function sourcesFor(sources: LoadedSource[], role: AgentRole): LoadedSource[] {
-  return sources.filter((s) => !s.def.agents || s.def.agents.includes(role));
 }
 
 /** O catálogo das fontes no prompt: o que cada uma é, o contexto inteiro e as consultas com os argumentos. */

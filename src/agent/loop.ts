@@ -6,11 +6,11 @@ import { capResult, ToolError, type Tool } from "./tools.ts";
 
 /**
  * O loop de tool calling. Genérico: só conhece o prompt, as ferramentas, a conversa, a compactação e o limite de
- * passos. O que cada agente faz (orquestrar, analisar um componente) está no prompt e nas ferramentas dele.
+ * passos. O que o agente faz (analisar um componente) está no prompt e nas ferramentas dele.
  */
 
 export interface AgentDefinition {
-  /** Rótulo nos eventos e no rastro (ex.: "orquestrador", "analista:payments-api"). */
+  /** Rótulo nos eventos e no rastro (ex.: "analista:payments-api"). */
   name: string;
   system: string;
   tools: Tool[];
@@ -110,7 +110,7 @@ export async function runAgent(def: AgentDefinition, task: string, deps: LoopDep
       messages: [{ role: "system", content: system }, ...history.map(toChat)],
       tools: sendsTools ? toolDefs : undefined,
     });
-    calibration.observe(res.promptTokens, overhead + history.reduce((a, m) => a + estimateMessageTokens(m), 0));
+    calibration.observe(res.contextTokens ?? res.promptTokens, overhead + history.reduce((a, m) => a + estimateMessageTokens(m), 0));
     emit({
       type: "llm",
       agent: def.name,
@@ -130,7 +130,7 @@ export async function runAgent(def: AgentDefinition, task: string, deps: LoopDep
     }
 
     thread.push({ role: "assistant", content: res.content, toolCalls: res.toolCalls });
-    // As chamadas de um passo rodam juntas; quem precisa de limite (as análises delegadas) o aplica por dentro.
+    // As chamadas de um passo rodam juntas; quem precisa de limite o aplica por dentro.
     const results = await Promise.all(
       res.toolCalls.map(async (call) => {
         const started = Date.now();
