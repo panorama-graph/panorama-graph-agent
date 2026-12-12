@@ -1,0 +1,12 @@
+{
+  "exportedAt": "2026-12-07T03:00:00Z",
+  "window": "7d",
+  "environment": "prd",
+  "edges": [
+    { "caller": "checkout-api", "callee": "payments-api-v2", "method": "POST", "route": "/v2/payments", "calls": 182344, "lastSeen": "2026-12-07T02:58:11Z" },
+    { "caller": "checkout-api", "callee": "payments-api-v2", "method": "GET", "route": "/v2/payments/{id}", "calls": 90211, "lastSeen": "2026-12-07T02:59:40Z" },
+    { "caller": "checkout-api", "callee": "catalog-api", "method": "GET", "route": null, "calls": 1203, "lastSeen": "2026-12-06T22:14:02Z" },
+    { "caller": "payments-api", "callee": "antifraud-gateway", "method": "POST", "route": "/score", "calls": 181990, "lastSeen": "2026-12-07T02:58:12Z" },
+    { "caller": "backoffice-web", "callee": "payments-api", "method": "GET", "route": "/v1/payments", "calls": 312, "lastSeen": "2026-12-05T17:20:45Z" }
+  ]
+}

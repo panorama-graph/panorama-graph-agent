@@ -1,0 +1,7 @@
+node_modules/
+.env
+*.log
+.vscode/
+# Execuções, snapshots de código e a configuração da sua organização.
+/.panorama-agent/
+/panorama-agent.config.json

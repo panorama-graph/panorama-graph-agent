@@ -1,0 +1,63 @@
+{
+  "gitlabGroups": [
+    "pagamentos",
+    "plataforma/servicos"
+  ],
+  "instructions": "Nos serviços sem o framework corporativo, o nome do componente é o nome do projeto no GitLab. Projetos com o tópico 'template' ou terminados em '-docs' não são componentes.",
+  "context": [
+    {
+      "path": "examples/context/framework-corporativo.md"
+    },
+    {
+      "path": "examples/context/referencias"
+    }
+  ],
+  "concurrency": 3,
+  "sources": [
+    {
+      "module": "examples/sources/apm-dependencies.ts",
+      "options": {
+        "file": "examples/sources/data/apm-dependencies.json",
+        "baseUrl": "https://apm.example.com"
+      }
+    }
+  ],
+  "skills": {
+    "include": [
+      "panorama-graph-ingestao",
+      "panorama-graph-modelo"
+    ]
+  },
+  "mcpServers": {
+    "wiki": {
+      "url": "https://wiki-mcp.example.com/mcp",
+      "headers": {
+        "authorization": "Bearer ${WIKI_MCP_TOKEN}"
+      },
+      "agents": [
+        "analyst"
+      ]
+    },
+    "cluster": {
+      "command": "kubernetes-mcp",
+      "args": [
+        "--read-only"
+      ],
+      "tools": [
+        "pods_list",
+        "resources_get"
+      ],
+      "agents": [
+        "analyst"
+      ]
+    }
+  },
+  "llm": {
+    "provider": "openai-compatible",
+    "baseUrl": "https://llm-gateway.example.com/v1",
+    "model": "modelo-da-organizacao",
+    "headers": {
+      "x-team": "arquitetura"
+    }
+  }
+}

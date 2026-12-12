@@ -1,0 +1,37 @@
+{
+  "name": "panorama-graph-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CLI com um loop agêntico que analisa os repositórios da organização e propõe os relacionamentos do panorama-graph",
+  "type": "module",
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "panorama-agent": "bin/panorama-agent.js"
+  },
+  "exports": {
+    "./sources": "./src/sources/types.ts",
+    "./llm": "./src/llm/chat.ts"
+  },
+  "scripts": {
+    "agent": "tsx src/cli.ts",
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@panorama-graph/sdk": "^0.4.0",
+    "tsx": "^4.23.15",
+    "yaml": "^2.9.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
