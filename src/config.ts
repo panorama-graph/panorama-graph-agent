@@ -223,8 +223,9 @@ export function resolveLlm(file: FileConfig["llm"], env: Env, configPath: string
   const baseUrl = (env.LLM_BASE_URL?.trim() || file.baseUrl || "").replace(/\/+$/, "") || null;
   if (provider === "openai-compatible" && !baseUrl) {
     throw new Error(
-      "Defina LLM_BASE_URL (ou llm.baseUrl): a API compatível com Chat Completions, como https://api.openai.com/v1, " +
-        "https://<recurso>.openai.azure.com/openai/v1, https://openrouter.ai/api/v1, http://localhost:11434/v1 (Ollama) ou o gateway da organização",
+      "Defina LLM_BASE_URL (ou llm.baseUrl): a base da API compatível com Chat Completions, como https://api.openai.com/v1, " +
+        "https://<recurso>.openai.azure.com/openai/v1, https://openrouter.ai/api/v1, http://localhost:11434/v1 (Ollama) ou o gateway da organização, " +
+        "ou a URL completa terminada em /chat/completions (a API de deployments da Azure, com o api-version)",
     );
   }
   const module = env.LLM_MODULE?.trim() || file.module || null;
