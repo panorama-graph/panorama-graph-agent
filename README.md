@@ -239,4 +239,6 @@ pnpm test
 pnpm run build                  # o pacote publicado roda compilado (dist), com os tipos das interfaces
 ```
 
+Mudou o agente? Suba a versão no `package.json`. Quando um push no branch principal muda a versão, o workflow de CI a envia ao npm como staged ([scripts/publish.ts](scripts/publish.ts)): compila o `dist` e envia o pacote com ele, o `bin`, o README e a licença, pelo Trusted Publishing do npm (OIDC do GitHub Actions), sem token guardado no repositório. A versão só fica pública quando um mantenedor a aprova com 2FA, em npmjs.com ou com `npm stage approve`. Para conferir o pacote antes, `pnpm exec tsx scripts/publish.ts --pack <pasta>` gera o tarball sem publicar.
+
 Os testes rodam sem LLM, sem grafo e sem GitLab: o LLM é roteirizado (`test/fakes.ts`). Veja o [AGENTS.md](AGENTS.md).

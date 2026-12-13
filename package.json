@@ -24,26 +24,12 @@
     "agent": "tsx src/cli.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "lint": "tsc --noEmit",
-    "test": "vitest run",
-    "prepack": "pnpm run build"
+    "test": "vitest run"
   },
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/panorama-graph/panorama-graph-agent.git"
-  },
-  "publishConfig": {
-    "access": "public",
-    "exports": {
-      "./sources": {
-        "types": "./dist/sources/types.d.ts",
-        "default": "./dist/sources/types.js"
-      },
-      "./llm": {
-        "types": "./dist/llm/chat.d.ts",
-        "default": "./dist/llm/chat.js"
-      }
-    }
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

@@ -1,0 +1,62 @@
+# Lint e testes a cada push e pull request. No branch principal, quando o push muda a versão do package.json, envia
+# essa versão ao npm como staged (scripts/publish.ts), por Trusted Publishing: sem segredo no repositório, o npm aceita
+# o OIDC deste workflow (configurado no pacote, em npmjs.com). A versão só fica pública quando um mantenedor a aprova
+# com 2FA. O disparo manual (workflow_dispatch) envia a versão atual sem olhar se o push a mudou, para refazer um envio
+# que falhou ou fazer o primeiro.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run test
+      - run: pnpm run build
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Uma versão staged ainda não aparece entre as publicadas, e o token do OIDC não lista as staged: sem este
+      # filtro, todo push seguinte tentaria enviar de novo a versão que aguarda aprovação.
+      - id: version
+        run: |
+          before="${{ github.event.before }}"
+          current=$(jq -r .version package.json)
+          previous=$(git show "$before:package.json" 2>/dev/null | jq -r .version || true)
+          if [ "${{ github.event_name }}" = "push" ] && [ "$current" = "$previous" ]; then echo changed=false >> "$GITHUB_OUTPUT"; else echo changed=true >> "$GITHUB_OUTPUT"; fi
+      - if: steps.version.outputs.changed == 'true'
+        uses: pnpm/action-setup@v6
+      - if: steps.version.outputs.changed == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Trusted Publishing e `npm stage publish`.
+      - if: steps.version.outputs.changed == 'true'
+        run: npm install -g npm@11
+      - if: steps.version.outputs.changed == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.version.outputs.changed == 'true'
+        run: pnpm exec tsx scripts/publish.ts
+        env:
+          AGENT_PUBLISH_STAGED: "true"
