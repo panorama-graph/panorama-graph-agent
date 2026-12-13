@@ -58,6 +58,7 @@ describe("configuração", () => {
     await writeFile(join(dir, "agente.json"), JSON.stringify({ sources: [{ module: "fontes/cmdb.ts" }], skills: { paths: ["minhas-skills"] } }));
     const c = await loadConfig("agente.json", {}, dir, { llm: false });
     expect(c.sources[0].module).toBe(join(dir, "fontes/cmdb.ts"));
+    expect(c.sources[0].dir).toBe(dir);
     expect(c.skillPaths).toEqual([join(dir, "minhas-skills")]);
   });
 

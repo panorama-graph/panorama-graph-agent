@@ -2,7 +2,7 @@
  * O contrato entre o loop e o LLM (`ChatClient`), no formato de Chat Completions, e o cliente das APIs compatíveis com
  * ele (OpenAI, Azure OpenAI, OpenRouter, Ollama, vLLM, LiteLLM, um gateway da organização). Outro protocolo implementa
  * `ChatClient`: o da Anthropic está em anthropic.ts, e uma organização pode trazer o próprio (provider `module`,
- * exportado como `panorama-graph-agent/llm`).
+ * exportado como `@panorama-graph/agent/llm`).
  *
  * Sem streaming: quem lê é o próprio loop. Repete a chamada em falhas transitórias (rede, 429, 5xx), com espera
  * crescente, e pede uma vez que o modelo reescreva as chamadas de ferramenta que um gateway devolveu como texto.

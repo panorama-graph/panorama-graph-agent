@@ -1,7 +1,6 @@
 {
-  "name": "panorama-graph-agent",
+  "name": "@panorama-graph/agent",
   "version": "0.1.0",
-  "private": true,
   "description": "CLI com um loop agêntico que analisa os repositórios da organização e propõe os relacionamentos do panorama-graph",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
@@ -15,12 +14,37 @@
     "./sources": "./src/sources/types.ts",
     "./llm": "./src/llm/chat.ts"
   },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "agent": "tsx src/cli.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/panorama-graph/panorama-graph-agent.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./sources": {
+        "types": "./dist/sources/types.d.ts",
+        "default": "./dist/sources/types.js"
+      },
+      "./llm": {
+        "types": "./dist/llm/chat.d.ts",
+        "default": "./dist/llm/chat.js"
+      }
+    }
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -27,28 +27,57 @@ recorte (--component, --system, --domain ou --all)
 
 ## Instalar e rodar
 
-Precisa de Node.js 22.18+, pnpm 11 e `tar`.
+Precisa de Node.js 22.18+ e `tar`. O agente é o pacote `@panorama-graph/agent`, com o comando `panorama-agent`:
 
 ```sh
-pnpm install
-cp .env.example .env                       # LLM, grafo e GitLab
-cp panorama-agent.config.example.json panorama-agent.config.json   # grupos, fontes, skills e MCPs
+npx @panorama-graph/agent check                    # ou pnpm dlx; ou npm i -g @panorama-graph/agent
 ```
 
 As skills vêm do [panorama-graph-skills](https://github.com/panorama-graph/panorama-graph-skills): `./install.sh --agents` instala em `~/.agents/skills`, uma das pastas que o agente lê por padrão.
 
+As variáveis (LLM, grafo e GitLab, veja [Variáveis](#variáveis)) vêm do ambiente ou do `.env` da pasta onde ele roda:
+
 ```sh
-pnpm agent check                                   # configuração, conexões, skills, fontes e MCPs
-pnpm agent analyze --component checkout-api        # um componente (analisa e guarda os retratos; nada é enviado)
-pnpm agent analyze --system checkout "Foque nas chamadas HTTP"   # os componentes do sistema, com um pedido
-pnpm agent analyze --domain vendas                 # os do domínio e dos domínios abaixo dele
-pnpm agent analyze --all                           # todos os componentes do grafo
-pnpm agent send .panorama-agent/runs/20261211-103000   # dry-run de novo, confirmação e envio
+panorama-agent check                                   # configuração, conexões, skills, fontes e MCPs
+panorama-agent analyze --component checkout-api        # um componente (analisa e guarda os retratos; nada é enviado)
+panorama-agent analyze --system checkout "Foque nas chamadas HTTP"   # os componentes do sistema, com um pedido
+panorama-agent analyze --domain vendas                 # os do domínio e dos domínios abaixo dele
+panorama-agent analyze --all                           # todos os componentes do grafo
+panorama-agent send .panorama-agent/runs/20261211-103000   # dry-run de novo, confirmação e envio
 ```
 
 O recorte é obrigatório e é um só: `--component`, `--system`, `--domain` (com o nome, o apelido ou a chave do grafo) ou `--all`. O programa resolve no grafo quais componentes entram: os do sistema por `PART_OF`, os do domínio pelos sistemas dele e dos domínios abaixo. O que o grafo não tem (um componente, sistema ou domínio, ou um sistema sem componentes) para a execução antes de chamar o LLM. O texto livre no fim vai para todos os analistas.
 
-Com `pnpm link --global`, o comando fica disponível como `panorama-agent`.
+### O que a organização acrescenta
+
+O mesmo comando roda de três jeitos, conforme o que a organização põe ao lado dele:
+
+| Precisa de | Como roda |
+|---|---|
+| Só o código e o grafo | Em qualquer pasta, com o `.env`. Os grupos do GitLab vão em `--group` |
+| Contexto, instruções, MCPs, fonte sem pacotes | Numa pasta com `panorama-agent.config.json` (veja [Configuração](#configuração)), lida por padrão |
+| Fontes que usam pacotes do npm ou os tipos do agente | Num repositório da organização com `package.json`, que tem o agente como dependência |
+
+O repositório da organização é um projeto Node comum. A versão do agente fica no lockfile dela, e as fontes importam `@panorama-graph/agent/sources` com os tipos:
+
+```
+panorama-agent-extension/
+├─ package.json                 "@panorama-graph/agent", e os pacotes das fontes
+├─ pnpm-lock.yaml
+├─ pnpm-workspace.yaml          allowBuilds: esbuild (o tsx carrega as fontes em TypeScript)
+├─ panorama-agent.config.json
+├─ contexto/
+└─ fontes/
+```
+
+```sh
+pnpm install
+pnpm exec panorama-agent analyze --component checkout-api
+```
+
+O `run.json` de cada execução guarda a versão do agente e o commit do repositório da configuração (`configRepo`), com o aviso de mudanças não commitadas: é por ele que se sabe com que contexto e que fontes a análise rodou. Os segredos continuam no `.env` de quem roda; a configuração usa `${VAR}`.
+
+Numa pasta sem `package.json`, uma fonte em TypeScript também funciona, desde que não importe pacotes nem o agente: exporte o objeto (ou a função) direto, sem `defineSource`.
 
 Cada execução fica em `.panorama-agent/runs/<id>/`:
 
@@ -59,7 +88,7 @@ Cada execução fica em `.panorama-agent/runs/<id>/`:
 | `prompts/analista*.md` | O que os analistas receberam: o prompt de sistema e as ferramentas (`analista.md`) e a tarefa de cada um |
 | `report.md` | O relatório da execução: o recorte, cada componente analisado e os que ficaram de fora, com o motivo |
 | `trace.jsonl` | Cada passo dos agentes: chamadas ao LLM (com tokens e custo), ferramentas e compactações |
-| `run.json` | O recorte, o projeto de cada componente (ou o motivo de ficar de fora), o pedido, a versão do agente (commit, e se havia mudança não commitada), a configuração sem segredos, o uso total e o estado de cada componente |
+| `run.json` | O recorte, o projeto de cada componente (ou o motivo de ficar de fora), o pedido, a versão do agente (o pacote e, num clone, o commit), o commit do repositório da configuração (`configRepo`), cada um com o aviso de mudança não commitada, a configuração sem segredos, o uso total e o estado de cada componente |
 
 ## Variáveis
 
@@ -124,10 +153,10 @@ Nenhum provedor é obrigatório. Configure em `llm`, no arquivo, ou pelas variá
 | `anthropic` | A API da Anthropic, pelo SDK oficial | `model` (ex.: `claude-opus-5-5`); `effort` opcional; a chave em `LLM_API_KEY` ou `ANTHROPIC_API_KEY` |
 | `module` | Um cliente próprio (Amazon Bedrock, um gateway com protocolo próprio) | `module` e `model`; `options` vai para o módulo |
 
-No `module`, o módulo exporta como `default` um cliente com `call(input)` ou uma função que recebe as `options` e o devolve. Os tipos estão em `panorama-graph-agent/llm`:
+No `module`, o módulo exporta como `default` um cliente com `call(input)` ou uma função que recebe as `options` e o devolve. Os tipos estão em `@panorama-graph/agent/llm`:
 
 ```ts
-import type { ChatClient, ChatInput, ChatResult } from "panorama-graph-agent/llm";
+import type { ChatClient, ChatInput, ChatResult } from "@panorama-graph/agent/llm";
 
 export default function (options: { region: string }): ChatClient {
   return {
@@ -154,7 +183,7 @@ Uma fonte dá ao agente dados que não estão no código nem no grafo: um catál
   Um resultado também pode trazer um contexto próprio, quando o que vale depende do que voltou.
 
 ```ts
-import { defineSource } from "panorama-graph-agent/sources";
+import { defineSource } from "@panorama-graph/agent/sources";
 
 export default defineSource((options) => ({
   name: "catalogo-servicos",
@@ -175,9 +204,11 @@ export default defineSource((options) => ({
 }));
 ```
 
-Na configuração, `{ "module": "fontes/catalogo.ts", "options": { … } }`, com o caminho relativo ao arquivo de configuração. O módulo roda pelo `tsx`, então pode ser TypeScript. O [exemplo](examples/sources/apm-dependencies.ts) lê um export do APM e mostra o que o contexto precisa dizer: o que é o sufixo de versão, quando não há endpoint e o que a ausência de uma chamada não prova.
+Na configuração, `{ "module": "fontes/catalogo.ts", "options": { … } }`, com o caminho relativo ao arquivo de configuração. Um caminho nas `options` (um arquivo de dados, por exemplo) também é relativo à configuração: resolva-o com `ctx.dir`, que é a pasta dela, e não com a pasta onde o agente roda. O módulo roda pelo `tsx`, então pode ser TypeScript. O [exemplo](examples/sources/apm-dependencies.ts) lê um export do APM e mostra o que o contexto precisa dizer: o que é o sufixo de versão, quando não há endpoint e o que a ausência de uma chamada não prova.
 
-Um analista só propõe retratos no escopo do próprio componente. O fato de uma fonte que cobre a organização inteira (o dono de todos os serviços, num escopo `{ catalog }`) fica melhor num adaptador, que publica o retrato do escopo inteiro: veja a skill `panorama-graph-adaptador`. Aqui, a fonte ajuda o analista a decidir, e o que não cabe no escopo do componente vira lacuna.
+**A fonte própria muda a evidência, não a fonte do fato.** O que o analista tira dela entra no retrato da análise, com a fonte `agent-code-analysis` e o escopo `{ component }`, que o programa põe. O registro da fonte aparece só na evidência, a URL que a consulta devolve em `evidence`. Quem leu o registro e decidiu o fato foi o analista, e o retrato é substituído inteiro na próxima análise. O contexto da fonte diz em que assunto da skill cada fato entra (as dependências do APM vão em `chamadas`, junto com as que o código mostra), não com que fonte.
+
+Um analista só propõe retratos no escopo do próprio componente. Se o fato deve aparecer no grafo com a fonte que o mantém (o APM, o catálogo), ou se cobre a organização inteira (o dono de todos os serviços, num escopo `{ catalog }`), ele fica melhor num adaptador dessa fonte, que publica com a própria fonte o retrato do escopo inteiro: veja a skill `panorama-graph-adaptador`. Aqui, a fonte ajuda o analista a decidir, e o que não cabe no escopo do componente vira lacuna.
 
 ## MCPs
 
@@ -197,9 +228,15 @@ O MCP do grafo entra sempre, com o nome `panorama`. Os demais vêm de `mcpServer
 
 ## Desenvolvimento
 
+Num clone do repositório:
+
 ```sh
+pnpm install
+cp .env.example .env
+pnpm agent check                # o CLI direto do código, pelo tsx
 pnpm run lint
 pnpm test
+pnpm run build                  # o pacote publicado roda compilado (dist), com os tipos das interfaces
 ```
 
 Os testes rodam sem LLM, sem grafo e sem GitLab: o LLM é roteirizado (`test/fakes.ts`). Veja o [AGENTS.md](AGENTS.md).

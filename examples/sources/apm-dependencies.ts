@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { defineSource } from "panorama-graph-agent/sources";
+import { defineSource } from "@panorama-graph/agent/sources";
 
 /**
  * Exemplo de fonte própria: o export das dependências que o APM observou em produção. Os dados sozinhos não dizem
@@ -27,7 +27,6 @@ interface Export {
 }
 
 export default defineSource((options) => {
-  const file = resolve(String(options.file ?? "apm-dependencies.json"));
   const baseUrl = String(options.baseUrl ?? "https://apm.example.com").replace(/\/+$/, "");
   let data: Export | null = null;
   const evidence = (service: string) => `${baseUrl}/service-map?service=${encodeURIComponent(service)}&env=${data?.environment ?? "prd"}`;
@@ -42,12 +41,14 @@ export default defineSource((options) => {
 - method e route: a operação, com a rota agrupada pelo APM no formato do OpenAPI (/v2/payments/{id}). route null quer dizer que o APM não agrupou a rota: não há endpoint a afirmar, só o consumo da API.
 - calls e lastSeen: volume e última vez vista. Não servem para decidir se a dependência existe: qualquer aresta conta.
 
-Fatos que esta fonte sustenta, para o componente em análise como caller: CONSUMES do componente para a API http do callee (na versão do sufixo) e, com route, CALLS para o endpoint (método e rota). Eles entram num retrato com source "apm-dependencies" e escopo { component }. O nome do callee é casado por você com um componente e uma API do grafo: o retrato é inferred.
+Fatos que esta fonte sustenta, para o componente em análise como caller: CONSUMES do componente para a API http do callee (na versão do sufixo) e, com route, CALLS para o endpoint (método e rota). Proponha-os no assunto chamadas, junto com as chamadas que você viu no código: o assunto é um só, e uma nova proposta dele substitui a anterior. Eles entram no retrato desta análise, com a fonte e o escopo que o programa põe; o APM aparece só na evidência. Quando o código também mostra a chamada, prefira a linha do código como evidência. O nome do callee é casado por você com um componente e uma API do grafo: o fato é inferred.
 
 Não deduza: a ausência de uma aresta não quer dizer que a dependência não existe (o export só cobre o tráfego de produção da janela); um callee que não casa com nenhum componente do grafo é lacuna, nunca um componente novo; o caller nunca é dono nem sistema de nada.
 
 Evidência: a URL que a consulta devolve em evidence (o mapa de serviços do caller no APM).`,
-    async init() {
+    async init(ctx) {
+      // O caminho das options é relativo à configuração (ctx.dir), e não à pasta onde o agente roda.
+      const file = resolve(ctx.dir, String(options.file ?? "apm-dependencies.json"));
       data = JSON.parse(await readFile(file, "utf8")) as Export;
     },
     queries: {

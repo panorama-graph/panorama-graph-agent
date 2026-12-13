@@ -1,4 +1,6 @@
+import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
+import { defaultExport, importModule } from "../modules/import.ts";
 import { z } from "zod/v4";
 import { defineTool, ToolError, type Tool } from "../agent/tools.ts";
 import type { SourceContext, SourceDefinition, SourceResult } from "./types.ts";
@@ -38,11 +40,13 @@ export interface LoadedSource {
   def: SourceDefinition;
   options: Record<string, unknown>;
   module: string;
+  /** A pasta da configuração que declarou a fonte. */
+  dir: string;
 }
 
 export async function loadSources(
-  entries: Array<{ module: string; options?: Record<string, unknown> }>,
-  importer: (url: string) => Promise<{ default?: unknown }> = (url) => import(url),
+  entries: Array<{ module: string; options?: Record<string, unknown>; dir?: string }>,
+  importer: (url: string) => Promise<{ default?: unknown }> = importModule,
 ): Promise<LoadedSource[]> {
   const out: LoadedSource[] = [];
   for (const entry of entries) {
@@ -53,13 +57,13 @@ export async function loadSources(
       throw new Error(`Fonte ${entry.module}: não foi possível carregar o módulo (${(e as Error).message})`);
     }
     const options = entry.options ?? {};
-    const exported = mod.default;
+    const exported = defaultExport(mod);
     const def = typeof exported === "function" ? await (exported as (o: Record<string, unknown>) => unknown)(options) : exported;
     const errors = validateSource(def);
     if (errors.length) throw new Error(`Fonte ${entry.module} inválida: ${errors.join("; ")}`);
     const source = def as SourceDefinition;
     if (out.some((o) => o.def.name === source.name)) throw new Error(`Duas fontes com o nome "${source.name}"`);
-    out.push({ def: source, options, module: entry.module });
+    out.push({ def: source, options, module: entry.module, dir: entry.dir ?? dirname(entry.module) });
   }
   return out;
 }
@@ -101,7 +105,7 @@ export function sourceTool(
       if (!q) throw new ToolError(`A fonte ${a.source} não tem a consulta "${a.query}". Consultas: ${Object.keys(s.def.queries).join(", ")}.`);
       const missing = (q.parameters?.required ?? []).filter((r) => a.args?.[r] === undefined);
       if (missing.length) throw new ToolError(`Faltam argumentos para ${a.source}.${a.query}: ${missing.join(", ")}.`);
-      const sctx: SourceContext = { ...ctx, options: s.options, signal: toolCtx.signal, log: (m) => ctx.log(`[${s.def.name}] ${m}`) };
+      const sctx: SourceContext = { ...ctx, options: s.options, dir: s.dir, signal: toolCtx.signal, log: (m) => ctx.log(`[${s.def.name}] ${m}`) };
       let out: unknown;
       try {
         out = await q.run(a.args ?? {}, sctx);
@@ -115,10 +119,10 @@ export function sourceTool(
 }
 
 /** Chama o init de cada fonte; uma falha para a execução antes de gastar com o LLM. */
-export async function initSources(sources: LoadedSource[], ctx: Omit<SourceContext, "options" | "component">): Promise<void> {
+export async function initSources(sources: LoadedSource[], ctx: Omit<SourceContext, "options" | "component" | "dir">): Promise<void> {
   for (const s of sources) {
     try {
-      await s.def.init?.({ ...ctx, component: null, options: s.options });
+      await s.def.init?.({ ...ctx, component: null, options: s.options, dir: s.dir });
     } catch (e) {
       throw new Error(`Fonte ${s.def.name}: falha ao iniciar (${(e as Error).message})`);
     }

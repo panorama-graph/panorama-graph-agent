@@ -10,8 +10,9 @@
  *   contexto é obrigatório e vai inteiro para o prompt dos agentes. Escreva-o para alguém que nunca viu a fonte:
  *   - o que a fonte é, quem a mantém e o quanto ela está em dia;
  *   - o que cada campo significa, com os valores possíveis;
- *   - que fatos do grafo ela sustenta (ex.: "o campo `squad` é o dono do componente: OWNED_BY para group:<squad>"),
- *     com a fonte (`source`) e o escopo do retrato onde eles entram;
+ *   - que fatos do grafo ela sustenta e em que assunto da skill cada um entra (ex.: "o campo `callee` é o serviço
+ *     chamado: CONSUMES para a API dele, no assunto `chamadas`"). A fonte e o escopo do retrato são do programa
+ *     (`agent-code-analysis`, o componente em análise): a fonte própria aparece só na evidência;
  *   - o que não deduzir dela (ex.: "`status=legado` não quer dizer que o componente saiu de produção");
  *   - como montar a evidência de um fato tirado dela (a URL do registro, o id da linha).
  *
@@ -21,7 +22,7 @@
  * O módulo exporta a fonte como `default`, pronta ou por uma função que recebe as `options` da configuração:
  *
  * ```ts
- * import { defineSource } from "panorama-graph-agent/sources";
+ * import { defineSource } from "@panorama-graph/agent/sources";
  *
  * export default defineSource((options) => ({
  *   name: "catalogo-servicos",
@@ -51,6 +52,11 @@ export interface SourceContext {
   component: string | null;
   /** As `options` da fonte na configuração. */
   options: Record<string, unknown>;
+  /**
+   * A pasta do arquivo de configuração: resolva a partir dela os caminhos das `options`, e não da
+   * pasta onde o agente roda.
+   */
+  dir: string;
   env: Record<string, string | undefined>;
   signal?: AbortSignal;
   /** Uma linha no log da execução. */

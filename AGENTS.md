@@ -11,7 +11,7 @@ Este arquivo diz **como trabalhar** no repositório. **O que o agente faz e como
 - **Um analista, um escopo.** O escopo é montado pelo programa: `{ component }`, o do componente do analista, sem ambiente. Dois analistas no mesmo escopo trocariam os retratos um do outro. Não afrouxe essa regra.
 - **Evidência localiza o fato.** `snapshot_propose` confere, antes do dry-run, que cada evidência é uma URL ou um arquivo de um checkout desta análise, com a linha (obrigatória) dentro do arquivo, e a completa com o repositório e o commit. O commit do checkout vai para a `revision` do retrato. É a barreira determinística contra fato inventado; não a afrouxe para caber um caso.
 - **Uma fonte entre outras.** O grafo recebe fatos de muitas fontes, e o agente propõe o que o código mostra mesmo que um adaptador já afirme o mesmo: as afirmações ficam lado a lado. Ele só recusa escrever num escopo da fonte `agent-code-analysis` que outro programa publica.
-- **Fontes próprias com contexto.** A interface pública está em [src/sources/types.ts](src/sources/types.ts) (exportada como `panorama-graph-agent/sources`). O contexto é obrigatório e conferido no carregamento. Mudou a interface? Atualize o exemplo, o README e os testes na mesma entrega.
+- **Fontes próprias com contexto.** A interface pública está em [src/sources/types.ts](src/sources/types.ts) (exportada como `@panorama-graph/agent/sources`). O contexto é obrigatório e conferido no carregamento. Mudou a interface? Atualize o exemplo, o README e os testes na mesma entrega.
 - **Contexto da organização é documento, não código.** O que a organização explica (framework corporativo, convenções) entra pelos documentos de `context` e por `instructions`, nunca como regra no código ou nos prompts fixos. O `on-demand` exige descrição; não afrouxe.
 - **Nenhum provedor de LLM é obrigatório.** O loop fala com `ChatClient` ([src/llm/chat.ts](src/llm/chat.ts)); o provedor é escolhido em [src/llm/provider.ts](src/llm/provider.ts). Nada fora de `src/llm/` conhece um provedor, e nenhum padrão aponta para um. Parâmetro que só um provedor aceita (temperatura, esforço) só vai quando configurado.
 - **Só leitura nas fontes.** Os MCPs liberam só as ferramentas marcadas como de leitura, a menos que a configuração liste outras pelo nome. O GitLab é lido com um token de leitura, e o código vai para snapshots imutáveis por commit, sem segredos, binários e links simbólicos.
@@ -35,20 +35,22 @@ Este arquivo diz **como trabalhar** no repositório. **O que o agente faz e como
 | `src/run/send.ts` | O envio: dry-run, confirmação e carga |
 | `src/run/store.ts` | A execução em disco (retratos, componentes, prompts, relatório, rastro) |
 | `src/run/review.ts` | O que ajuda a revisar: o trecho de código ao lado de cada fato e o registro do que cada agente recebeu |
-| `src/run/meta.ts` | A versão do agente e a configuração da execução, sem segredos |
+| `src/run/meta.ts` | A versão do agente (o pacote e, num clone, o commit), o commit do repositório da configuração e a configuração da execução, sem segredos |
 | `src/run/target.ts` | O recorte da execução (um componente, um sistema, um domínio ou todos), resolvido no grafo, e o projeto de cada componente |
 | `src/tools/` | As ferramentas de código (GitLab e snapshot) e as de retrato (`snapshot_propose`, `gap_record`) |
 | `src/sourcecode/` | O provedor do GitLab, os snapshots em disco e o panorama do repositório (do executor do AI-DLC Workbench) |
 | `src/sources/` | A interface das fontes próprias, o carregamento e a ferramenta `source_query` |
+| `src/modules/import.ts` | O carregamento dos módulos da organização (fontes e clientes de LLM), em TypeScript ou JavaScript |
 | `src/skills/` | O carregamento das skills e a ferramenta `skill_read` |
 | `src/mcp/hub.ts` | Os servidores MCP: conexão, filtro de leitura e as ferramentas `<servidor>__<ferramenta>` |
 | `examples/sources/` | A fonte de exemplo (export do APM), copiável |
 | `examples/context/` | Documentos de contexto de exemplo (framework corporativo fictício e uma referência on-demand) |
-| `bin/panorama-agent.js` | O comando instalado: registra o tsx e roda o `src/cli.ts` |
+| `bin/panorama-agent.js` | O comando instalado: roda o `dist/cli.js` (pacote publicado) ou, num clone, o `src/cli.ts` pelo tsx |
 
 ## Testes
 
 - Runtime: Node.js 22.18+ e pnpm 11; o TypeScript roda com tsx, os testes com Vitest.
+- O pacote é publicado como `@panorama-graph/agent`, compilado (`pnpm run build`, em `dist/`). O `exports` aponta para `src/` no desenvolvimento e o `publishConfig.exports`, para `dist/`: uma interface pública nova entra nos dois. Os módulos da organização (fontes e clientes de LLM) são carregados pelo tsx (`src/modules/import.ts`), de qualquer pasta. Mudou o empacotamento? Confira com `pnpm pack` instalado num repositório de teste, com uma fonte que importa `@panorama-graph/agent/sources`.
 - `pnpm run lint` e `pnpm test` precisam passar antes de entregar.
 - Os testes não usam LLM, grafo nem GitLab: o LLM é roteirizado ([test/fakes.ts](test/fakes.ts)), o grafo e o GitLab são objetos falsos, e o snapshot é extraído por uma função de teste.
 - Mudança no caminho real (GitLab, dry-run, MCP) é conferida contra uma instância de desenvolvimento do grafo e um GitLab de teste com `pnpm agent check` e com as ferramentas chamadas sem LLM, antes de uma execução com o LLM.

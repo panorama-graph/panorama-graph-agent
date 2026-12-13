@@ -128,6 +128,8 @@ export interface Config extends Omit<FileConfig, "llm"> {
   };
   skillPaths: string[];
   skillInclude: string[];
+  /** `dir`: a pasta da configuração, de onde a fonte resolve os caminhos das `options`. */
+  sources: Array<FileConfig["sources"][number] & { dir: string }>;
 }
 
 export const DEFAULT_SKILLS = ["panorama-graph-ingestao", "panorama-graph-modelo"];
@@ -198,7 +200,7 @@ export async function loadConfig(
     ...file,
     configPath: found ? configPath : null,
     workdir: resolve(cwd, file.workdir),
-    sources: file.sources.map((s) => ({ ...s, module: resolve(configPath, "..", s.module) })),
+    sources: file.sources.map((s) => ({ ...s, module: resolve(configPath, "..", s.module), dir: resolve(configPath, "..") })),
     graph: { url: (env.GRAPH_API_URL || "http://localhost:3200").replace(/\/+$/, ""), token: env.GRAPH_TOKEN?.trim() || null },
     gitlab: { url: env.GITLAB_URL?.trim() || null, token: env.GITLAB_TOKEN?.trim() || null },
     llm,

@@ -5,7 +5,7 @@ import { PanoramaGraphClient, PanoramaGraphError } from "@panorama-graph/sdk";
 import type { AgentEvent } from "./agent/loop.ts";
 import { loadConfig, type Config, type McpServerConfig } from "./config.ts";
 import { ALWAYS_WARN_CHARS, loadContext } from "./context/context.ts";
-import { agentVersion, configSummary } from "./run/meta.ts";
+import { agentVersion, configRepoVersion, configSummary } from "./run/meta.ts";
 import { createChatClient } from "./llm/provider.ts";
 import { McpHub } from "./mcp/hub.ts";
 import { analyze } from "./run/analyze.ts";
@@ -194,6 +194,7 @@ async function cmdAnalyze(args: string[]) {
     notes: notes ?? null,
     located,
     agent,
+    configRepo: await configRepoVersion(config.configPath),
     config: configSummary(config),
     model: config.llm.model,
     startedAt,

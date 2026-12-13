@@ -1,9 +1,13 @@
-import { resolve } from "node:path";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { initSources, loadSources, sourcesPrompt, sourceTool, validateSource } from "../src/sources/registry.ts";
 
 const example = {
   module: resolve("examples/sources/apm-dependencies.ts"),
+  // A pasta da configuração: o caminho do arquivo nas options é relativo a ela.
+  dir: resolve("."),
   options: { file: "examples/sources/data/apm-dependencies.json", baseUrl: "https://apm.example.com" },
 };
 
@@ -39,6 +43,25 @@ describe("declaração de uma fonte", () => {
 
   test("módulo inválido para antes de começar, com o caminho", async () => {
     await expect(loadSources([{ module: "/x/cmdb.ts" }], async () => ({ default: { name: "cmdb" } }))).rejects.toThrow(/^Fonte \/x\/cmdb.ts inválida: description/);
+  });
+});
+
+describe("o módulo de uma fonte", () => {
+  test("numa pasta solta, sem package.json, em TypeScript e com export default", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "fonte-solta-"));
+    await writeFile(
+      join(dir, "catalogo.ts"),
+      `export default (options: Record<string, unknown>) => ({
+  name: "catalogo",
+  description: "Catálogo de serviços",
+  context: "Cada registro tem o nome do componente e o time; a evidência é a URL do registro. O time não é fato do grafo.",
+  queries: { servico_get: { description: "Um serviço", run: async () => ({ data: options, evidence: "https://catalogo.example.com/x" }) } },
+});
+`,
+    );
+    const [source] = await loadSources([{ module: join(dir, "catalogo.ts"), options: { url: "u" } }]);
+    expect(source.def.name).toBe("catalogo");
+    expect(source.dir).toBe(dir);
   });
 });
 
