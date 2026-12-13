@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import { AnthropicClient, toAnthropic } from "../src/llm/anthropic.ts";
-import { OpenAiCompatibleClient } from "../src/llm/chat.ts";
+import { OpenAiCompatibleClient, completionsUrl } from "../src/llm/chat.ts";
 import { createChatClient } from "../src/llm/provider.ts";
 import type { Config } from "../src/config.ts";
 
@@ -167,5 +167,35 @@ describe("openai-compatible", () => {
     });
     expect((await client.call({ model: "m", messages: [{ role: "user", content: "t" }], tools })).content).toBe("relatório final");
     expect(calls).toBe(1);
+  });
+});
+
+describe("endereço do Chat Completions", () => {
+  test("a base da API ganha o caminho /chat/completions", () => {
+    expect(completionsUrl("https://api.openai.com/v1")).toBe("https://api.openai.com/v1/chat/completions");
+    expect(completionsUrl("http://localhost:11434/v1/")).toBe("http://localhost:11434/v1/chat/completions");
+    expect(completionsUrl("https://gateway.example.com/v1?tenant=loja")).toBe("https://gateway.example.com/v1/chat/completions?tenant=loja");
+  });
+
+  test("a URL completa é usada como está, com a query", () => {
+    const azure = "https://recurso.openai.azure.com/openai/deployments/gpt4o/chat/completions?api-version=2024-10-21";
+    expect(completionsUrl(azure)).toBe(azure);
+    expect(completionsUrl("https://api.openai.com/v1/chat/completions")).toBe("https://api.openai.com/v1/chat/completions");
+  });
+
+  test("o cliente chama a URL completa da Azure sem acrescentar o caminho", async () => {
+    const urls: string[] = [];
+    const azure = "https://recurso.openai.azure.com/openai/deployments/gpt4o/chat/completions?api-version=2024-10-21";
+    const client = new OpenAiCompatibleClient({
+      baseUrl: azure,
+      apiKey: null,
+      headers: { "api-key": "k" },
+      fetch: async (url) => {
+        urls.push(url);
+        return new Response(JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: {} }));
+      },
+    });
+    await client.call({ model: "gpt4o", messages: [{ role: "user", content: "t" }] });
+    expect(urls).toEqual([azure]);
   });
 });

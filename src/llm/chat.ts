@@ -87,6 +87,18 @@ export class LlmError extends Error {
   }
 }
 
+/**
+ * O endereço da chamada. A configuração dá a base da API (`https://api.openai.com/v1`), e o caminho
+ * `/chat/completions` é acrescentado; ou a URL completa, como o provedor a mostra, usada como está, com a query
+ * (a API de deployments da Azure: `.../openai/deployments/<deployment>/chat/completions?api-version=...`).
+ */
+export function completionsUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  if (/\/chat\/completions\/?$/.test(url.pathname)) return baseUrl;
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/chat/completions`;
+  return url.toString();
+}
+
 export class OpenAiCompatibleClient implements ChatClient {
   private readonly fetchFn: Fetch;
   private readonly openRouter: boolean;
@@ -142,7 +154,7 @@ export class OpenAiCompatibleClient implements ChatClient {
     const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
     let res: Response;
     try {
-      res = await this.fetchFn(`${this.options.baseUrl}/chat/completions`, {
+      res = await this.fetchFn(completionsUrl(this.options.baseUrl), {
         method: "POST",
         headers: {
           "content-type": "application/json",
