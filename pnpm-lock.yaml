@@ -15,8 +15,8 @@ importers:
         specifier: ^1.32.2
         version: 1.32.2(zod@3.25.76)
       '@panorama-graph/sdk':
-        specifier: ^0.4.0
-        version: 0.4.0
+        specifier: ^0.5.0
+        version: 0.5.0
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -241,8 +241,8 @@ packages:
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
 
-  '@panorama-graph/sdk@0.4.0':
-    resolution: {integrity: sha512-5dAu9yYZEcV/t9WX9VAbEwAyOrXOJoGfTG4ve5VObbp5ODjH6ETilx0aDOGAxNDQ7wancJ3iL4O3PV86kaftjA==}
+  '@panorama-graph/sdk@0.5.0':
+    resolution: {integrity: sha512-u2/zgNlZD+tx536/66fbSLGdLA8p1frVQH1tcdOx8dmrg3g94/sI5mFzBuRVDQUMN302gXCwO1wYvIqDRn2/Dg==}
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     resolution: {integrity: sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q==}
@@ -1148,7 +1148,7 @@ snapshots:
 
   '@oxc-project/types@0.161.0': {}
 
-  '@panorama-graph/sdk@0.4.0': {}
+  '@panorama-graph/sdk@0.5.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     optional: true

@@ -34,7 +34,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@panorama-graph/sdk": "^0.4.0",
+    "@panorama-graph/sdk": "^0.5.0",
     "tsx": "^4.23.15",
     "yaml": "^2.9.1",
     "zod": "^3.25.76"
