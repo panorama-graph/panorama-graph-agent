@@ -34,10 +34,13 @@ function fakeGraph(calls: string[] = []): PanoramaGraphClient {
         return { count: 3, truncated: !args.domain, components: all.map((key) => ({ key })) };
       }
       if (name === "component_get") {
+        if (args.component === "novo-servico") throw new PanoramaGraphError("não encontrado", "not_found", 404);
+        if (args.component === "duplicado") throw new PanoramaGraphError("ambíguo", "ambiguous", 409, { candidates: [{ key: "component:duplicado" }, { key: "component:duplicado-legado" }] });
+        const key = args.component.startsWith("component:") ? args.component : `component:${args.component}`;
         return {
-          component: { key: args.component, type: "Component", props: {} },
+          component: { key, type: "Component", props: { name: args.component.replace(/^component:/, "") } },
           repositories:
-            args.component === "component:checkout-api"
+            key === "component:checkout-api"
               ? [{ type: "HOSTED_IN", node: { key: "repo:git.example.com/vendas/monorepo" }, identity: { path: "checkout-api" }, facts: [] }]
               : [],
         };
@@ -77,6 +80,7 @@ test("o domínio entra pelos componentes que o grafo lista nele; --all, por todo
 test("só o que está no grafo: componente, sistema e domínio desconhecidos param a execução", async () => {
   expect(await resolveTarget(fakeGraph(), { kind: "component", ref: "checkout-api" })).toMatchObject({ key: "component:checkout-api", components: [{ name: "checkout-api" }] });
   await expect(resolveTarget(fakeGraph(), { kind: "component", ref: "novo-servico" })).rejects.toThrow('O grafo não tem o componente "novo-servico"');
+  await expect(resolveTarget(fakeGraph(), { kind: "component", ref: "duplicado" })).rejects.toThrow("component:duplicado, component:duplicado-legado");
   await expect(resolveTarget(fakeGraph(), { kind: "system", ref: "inexistente" })).rejects.toThrow('O grafo não tem o sistema "inexistente"');
   await expect(resolveTarget(fakeGraph(), { kind: "domain", ref: "pagamentos" })).rejects.toThrow("domain:pagamentos, domain:pagamentos-pj");
   // Um nome de nós de tipos diferentes vale para o único do tipo pedido.
@@ -154,4 +158,14 @@ test("o caminho do projeto sai da chave do repositório quando o host é o do Gi
   expect(projectPathOf("repo:outro.example.com/x", "git.example.com")).toBeNull();
   expect(projectPathOf("repo:localhost/loja/pagamentos/api", "localhost:8930")).toBe("loja/pagamentos/api");
   expect(projectPathOf("repo:localhost:8930/loja/pagamentos/api", "localhost:8930")).toBe("loja/pagamentos/api");
+});
+
+test("o componente é procurado só entre os componentes: os outros nós com o mesmo nome não disputam", async () => {
+  const calls: string[] = [];
+  // O node_get do nome devolveria só os 10 primeiros candidatos de todos os tipos, e o componente poderia ficar de fora.
+  const t = await resolveTarget(fakeGraph(calls), { kind: "component", ref: "checkout-api" });
+  expect(t).toMatchObject({ key: "component:checkout-api", name: "checkout-api", components: [{ name: "checkout-api" }] });
+  expect(calls[0]).toBe('component_get {"component":"checkout-api","detail":"summary"}');
+  expect(calls.some((c) => c.startsWith("node_get"))).toBe(false);
+  expect(await resolveTarget(fakeGraph(), { kind: "component", ref: "component:checkout-api" })).toMatchObject({ key: "component:checkout-api" });
 });

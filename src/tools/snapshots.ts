@@ -14,7 +14,7 @@ import type { Manifest, SnapshotStore } from "../sourcecode/snapshots.ts";
  * o retrato de uma fonte num escopo é completo: dois retratos da mesma fonte e escopo trocariam um ao outro.
  */
 
-export const PRODUCER = { name: "panorama-graph-agent", version: "0.1.0" };
+export const PRODUCER = { name: "panorama-graph-agent", version: "0.1.1" };
 export const SOURCE = "agent-code-analysis";
 
 /** As fontes e os escopos do grafo, com o produtor: o agente só não escreve num escopo da fonte dele que outro programa publica. */

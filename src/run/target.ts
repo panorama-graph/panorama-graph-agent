@@ -111,6 +111,18 @@ export async function resolveTarget(graph: PanoramaGraphClient, sel: TargetSelec
     names = list.components.map((c) => componentName(c.key));
     truncated = list.truncated;
     if (!names.length) throw new Error("O grafo não tem componentes");
+  } else if (sel.kind === "component") {
+    // Pelo component_get, que procura só entre os componentes: o banco, a API, o contrato e o dataset com o mesmo
+    // nome não disputam (e não empurram o componente para fora da lista de candidatos de um nome comum).
+    let c;
+    try {
+      c = await graph.query("component_get", { component: sel.ref, detail: "summary" });
+    } catch (e) {
+      throw explain(e, sel);
+    }
+    key = c.component.key;
+    name = c.component.props.name as string | undefined;
+    names = [componentName(key)];
   } else {
     let node;
     try {
@@ -129,9 +141,7 @@ export async function resolveTarget(graph: PanoramaGraphClient, sel: TargetSelec
     }
     key = node.node.key;
     name = node.node.props.name as string | undefined;
-    if (sel.kind === "component") {
-      names = [componentName(key)];
-    } else if (sel.kind === "system") {
+    if (sel.kind === "system") {
       const parts = node.relations.filter((r) => r.type === "PART_OF" && r.direction === "in");
       names = parts.flatMap((r) => r.edges.filter((e) => e.node.type === "Component").map((e) => componentName(e.node.key)));
       truncated = parts.some((r) => r.truncated);

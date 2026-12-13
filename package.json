@@ -1,6 +1,6 @@
 {
   "name": "@panorama-graph/agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "CLI com um loop agêntico que analisa os repositórios da organização e propõe os relacionamentos do panorama-graph",
   "type": "module",
   "packageManager": "pnpm@11.20.0",

@@ -87,7 +87,7 @@ export async function connectServer(name: string, config: McpServerConfig): Prom
         env: { ...(process.env as Record<string, string>), ...(config.env ?? {}) },
         stderr: "ignore",
       });
-  const client = new Client({ name: "panorama-graph-agent", version: "0.1.0" });
+  const client = new Client({ name: "panorama-graph-agent", version: "0.1.1" });
   try {
     await client.connect(transport);
   } catch (e) {
