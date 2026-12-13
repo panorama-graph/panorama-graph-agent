@@ -7,7 +7,7 @@ import { defineSource } from "@panorama-graph/agent/sources";
  * ao agente que `payments-api-v2` é a v2 da API do `payments-api`, nem que uma rota `null` não vira endpoint: isso
  * vai no contexto.
  *
- * Opções: `file` (o export, relativo à pasta de onde o agente roda) e `baseUrl` (o APM, para a evidência).
+ * Opções: `file` (o export, relativo ao arquivo de configuração) e `baseUrl` (o APM, para a evidência).
  */
 
 interface Edge {

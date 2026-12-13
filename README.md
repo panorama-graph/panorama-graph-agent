@@ -33,7 +33,7 @@ Precisa de Node.js 22.18+ e `tar`. O agente é o pacote `@panorama-graph/agent`,
 npx @panorama-graph/agent check                    # ou pnpm dlx; ou npm i -g @panorama-graph/agent
 ```
 
-As skills vêm do [panorama-graph-skills](https://github.com/panorama-graph/panorama-graph-skills): `./install.sh --agents` instala em `~/.agents/skills`, uma das pastas que o agente lê por padrão.
+As skills vêm do [panorama-graph-skills](https://github.com/panorama-graph/panorama-graph-skills): `./install.sh --agents` instala em `~/.agents/skills`, uma das pastas que o agente lê por padrão. Lá também está a skill `panorama-graph-agente`, para um assistente de código (Claude Code, Copilot) ajudar a rodar o agente, revisar uma execução e escrever as extensões da organização, com um repositório de extensão de exemplo.
 
 As variáveis (LLM, grafo e GitLab, veja [Variáveis](#variáveis)) vêm do ambiente ou do `.env` da pasta onde ele roda:
 
@@ -176,7 +176,7 @@ Uma fonte dá ao agente dados que não estão no código nem no grafo: um catál
 - **Os dados**, por consultas com argumentos, que o agente chama com `source_query`.
 - **O contexto**, que diz ao agente como processar esses dados. Ele é obrigatório: sem ele, o agente não sabe o que cada campo quer dizer, que fatos do grafo pode tirar dali nem o quanto confiar neles. O contexto vai inteiro para o prompt. Escreva-o para quem nunca viu a fonte:
   - o que cada campo significa;
-  - que fatos ela sustenta, com a fonte e o escopo do retrato;
+  - que fatos ela sustenta, e em que assunto da skill cada um entra;
   - o que não deduzir dela;
   - como montar a evidência.
 
